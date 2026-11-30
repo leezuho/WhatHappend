@@ -925,6 +925,14 @@ export const SERIES = {
 
 export type SeriesKey = keyof typeof SERIES;
 
+/**
+ * Whether a value from outside (a request body, a stored row) names a series. Own keys only: `"constructor" in SERIES`
+ * is true, and such a key pinned through the watchlist API crashed the overview on every load.
+ */
+export function isSeriesKey(key: unknown): key is SeriesKey {
+  return typeof key === "string" && Object.hasOwn(SERIES, key);
+}
+
 /** Market tiles of the Vietnam page: stocks, the dollar at three prices (market, bank, crypto), gold. */
 export const VIETNAM_MARKETS: SeriesKey[] = ["vnindex", "vn30", "hnx", "upcom", "usdvnd", "vcbUsd", "usdtvnd", "sjcGold"];
 

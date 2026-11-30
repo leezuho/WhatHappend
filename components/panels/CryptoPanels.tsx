@@ -183,7 +183,7 @@ export async function CoinMapBody({ lang }: { lang: Locale }) {
           size: c.marketCap,
           change: c.ch24h,
           changeText: c.ch24h === null ? "—" : fmtPct(c.ch24h, lang, 1),
-          hint: `${c.name}: ${usd(c.marketCap, lang)}${total && c.marketCap ? ` (${fmtNumber((c.marketCap / total) * 100, lang, 1)}%)` : ""} · 24h ${c.ch24h === null ? "—" : fmtPct(c.ch24h, lang, 1)} · 7d ${c.ch7d === null ? "—" : fmtPct(c.ch7d, lang, 1)}`,
+          hint: `${c.name}: ${usd(c.marketCap, lang)}${total && c.marketCap ? ` (${fmtNumber((c.marketCap / total) * 100, lang, 1)}%)` : ""} · ${t.h24} ${c.ch24h === null ? "—" : fmtPct(c.ch24h, lang, 1)} · ${t.d7} ${c.ch7d === null ? "—" : fmtPct(c.ch7d, lang, 1)}`,
           href: `https://www.coingecko.com/en/coins/${c.id}`,
         }))}
         aspect={2}
@@ -532,8 +532,8 @@ export async function ChainsBody({ lang }: { lang: Locale }) {
             <tr>
               <th className="py-1 text-left font-normal" />
               <th className="py-1 text-right font-normal">TVL</th>
-              <th className="py-1 text-right font-normal">7d</th>
-              <th className="py-1 text-right font-normal">30d</th>
+              <th className="py-1 text-right font-normal">{t.d7}</th>
+              <th className="py-1 text-right font-normal">{t.d30}</th>
               <th className="py-1 text-right font-normal">{t.fees30d}</th>
               <th className="py-1 text-right font-normal" title={t.feesWowHint}>
                 {t.feesWow}

@@ -37,7 +37,7 @@ export const usgs: Source = { id: "usgs", ...SOURCE_META.usgs, async run({ db })
 |---|---|
 | `getStatus(db, id)` | Đọc dòng `source_status` của nguồn |
 | `missingEnv(source)` | Những gì nguồn còn thiếu: env trong `requiresEnv` chưa đặt, cộng thêm `aiStatus().reason` nếu `needsAi` mà AI chưa cấu hình (ví dụ `set AI_API_KEY (Gemini or Claude) in .env.local`) |
-| `isDue(source, db, now)` | Dùng `source.isDue(now, status, db)` nếu có. Chưa có status → đến hạn ngay. Lần trước thành công → đến hạn sau `intervalMs`. Lần trước lỗi → sau `max(60 000 ms, intervalMs / 4)` |
+| `isDue(source, db, now)` | Dùng `source.isDue(now, status, db)` nếu có. Chưa có status → đến hạn ngay. Lần trước thành công → đến hạn sau `intervalMs`. Lần trước lỗi → sau `retryWait`: `max(60 000 ms, intervalMs / 4)` khi server có trả lời (lỗi HTTP, sai định dạng); khi không nhận được trả lời nào (`fetch failed`, timeout, `ECONN…`, `ENOTFOUND`: máy mất mạng hoặc vừa thức dậy) thì 1, 2, 4… phút theo số lần lỗi liên tiếp trong `fetch_log`, tối đa bằng mức trên. Trước 2026-11-30 một nguồn chạy hằng ngày lỗi lúc máy vừa thức phải chờ 6 giờ. Sau `HTTP 429` thì chờ đủ `intervalMs` (hỏi lại sớm chỉ kéo dài lệnh chặn: ForexFactory trả 429 suốt 1,5 giờ ngày 26/11/2026) |
 | `runSource(source, db, log)` | Thiếu env thì trả `{ skipped: true }` và **không ghi status**. Nếu không thì chạy `source.run`, bắt mọi lỗi (cắt message còn 500 ký tự), upsert `source_status` (`last_ok` chỉ cập nhật khi thành công), chèn một dòng `fetch_log` và xóa log cũ hơn 7 ngày. Trả về `RunResult { id, ok, count, error?, durationMs, skipped? }` |
 
 ```
@@ -50,6 +50,16 @@ runSource
   ├─ INSERT fetch_log
   └─ DELETE fetch_log WHERE at < now − 7 ngày
 ```
+
+### 2.1 Máy ngủ, lần chạy treo, hai tiến trình cùng ghi (2026-11-30)
+
+Worker chủ yếu chạy trên laptop. Trong tuần đến 30/11/2026, `fetch_log` cho thấy 517 quãng hoạt động, 484 quãng dưới một phút: máy ngủ và thức chớp nhoáng mỗi 5–30 phút. Request đang chạy lúc máy ngủ lại sẽ lỗi ở lần thức sau (`fetch failed`, timeout) dù nguồn không sao: 553 lần chạy thường "kéo dài" hơn 3 phút và 150 lần gọi model hơn 10 phút, trên tổng 2.750 lần lỗi.
+
+- **`heartbeat()`**: worker gọi mỗi tick. Hai tick cách nhau từ 60 giây trở lên nghĩa là tiến trình vừa bị đóng băng; hàm trả về quãng đó và ghi nhớ thời điểm thức (`wokeAt()`).
+- **Lần chạy bị giấc ngủ cắt ngang**: `runSource` gặp lỗi mà máy đã ngủ trong lúc chạy (tick đã thấy, hoặc chưa có tick nào từ lúc thức) thì trả `{ skipped: true, error: "interrupted by sleep (…)" }`, **không ghi** `source_status` hay `fetch_log`. Nguồn vẫn đến hạn và chạy lại ở tick sau; worker in `skip`.
+- **Nguồn `slow`** (`SOURCE_META`: `brief`, `macronote`, `technote`, `themes`, mỗi lần một request model 1–5 phút): worker chỉ khởi động khi máy đã thức ít nhất 3 phút (`AWAKE_BEFORE_SLOW_MS`). Khởi động trong một lần thức dưới một phút thì chắc chắn bị cắt, mà vẫn tốn một lượt trong hạn mức 20 lượt/ngày.
+- **Hạn chót mỗi lần chạy** (`withDeadline`, 30 phút): promise không bao giờ kết thúc từng giữ nguồn trong `running` đến khi khởi động lại worker (ví dụ `mospi` khi server đóng kết nối giữa chừng). Quá hạn thì ghi lỗi `no result after 30 minutes` và nhả chỗ.
+- **Kết quả tốt mới hơn được giữ**: lần chạy lỗi mà `source_status.last_ok` đã mới hơn lúc nó bắt đầu (do `npm run fetch` ở terminal khác hoặc `scripts/apply-backfill.mjs`) thì chỉ ghi `fetch_log`. Ngày 30/11/2026 một lần chạy `brief` bắt đầu trước khi backfill, lỗi sau đó và để panel báo "Lỗi nguồn" cạnh bản tin của ngày.
 
 ## 3. Scheduler (`worker/index.ts`)
 
@@ -84,7 +94,7 @@ npm run fetch                    # in hướng dẫn và danh sách nguồn
 - Id không tồn tại thì báo lỗi và exit 1.
 - Mỗi nguồn in ra `ok`, `skip` hoặc `FAIL`. Exit code là 1 nếu có ít nhất một nguồn FAIL.
 - CLI đi qua `runSource`, nên vẫn cập nhật `source_status` và `fetch_log` như worker.
-- Script npm khai báo trong `package.json`: `worker` = `node --env-file-if-exists=.env.local --import tsx worker/index.ts`, `fetch` = `node --env-file-if-exists=.env.local --import tsx scripts/fetch.ts`. Cả hai **nạp `.env.local`** (thiếu file chỉ in cảnh báo). Ngoài ra có `typecheck` (`tsc --noEmit`), `worker:watch` (`tsx watch --clear-screen=false --env-file-if-exists=.env.local worker/index.ts`: khởi động lại worker mỗi khi một file nó import đổi; tsx gửi SIGTERM nên worker nhả khóa trước khi tiến trình mới giành lại) và `dev:all` (`worker:watch` + `npm run dev`). `dev` và `start` chạy Next với `-H 127.0.0.1`, chỉ nghe trên loopback.
+- Script npm khai báo trong `package.json`: `worker` = `node --env-file-if-exists=.env.local --import tsx worker/index.ts`, `fetch` = `node --env-file-if-exists=.env.local --import tsx scripts/fetch.ts`. Cả hai **nạp `.env.local`** (thiếu file chỉ in cảnh báo). Ngoài ra có `typecheck` (`tsc --noEmit`), `worker:watch` (`tsx watch --clear-screen=false --include "./messages/*.json" --env-file-if-exists=.env.local worker/index.ts`: khởi động lại worker mỗi khi một file nó import đổi; tsx gửi SIGTERM nên worker nhả khóa trước khi tiến trình mới giành lại) và `dev:all` (`worker:watch` + `npm run dev`). `dev` và `start` chạy Next với `-H 127.0.0.1`, chỉ nghe trên loopback. `--include` là vì `tsx watch` không theo dõi file JSON được import: sửa `messages/*.json` (worker dùng cho tin nhắn Telegram) thì worker không khởi động lại và web báo "worker chạy code cũ" cho tới lần sửa file `.ts` kế tiếp.
 
 ## 5. HTTP helpers (`lib/sources/http.ts`)
 
@@ -97,12 +107,14 @@ npm run fetch                    # in hướng dẫn và danh sách nguồn
 
 `FetchOpts`: `timeoutMs` (mặc định **20 000**), `headers`, `method`, `body`, `browserUA`.
 
+`errorText(err)` trả thông điệp lỗi kèm nguyên nhân trong `err.cause`: `fetch` của Node báo mọi lỗi mạng là `fetch failed` và giấu lý do (`ENOTFOUND`, `ECONNRESET`, hết giờ kết nối…) ở đó. Runner dùng hàm này khi ghi `source_status.error`.
+
 **Chính sách request:**
-- User-Agent mặc định nhận diện ứng dụng (`… WhatHappendDashboard/0.1`). `browserUA: true` thì dùng UA Chrome cho các host chặn bot.
+- User-Agent mặc định nhận diện ứng dụng (`… WhatHappendDashboard/0.1`). `browserUA: true` thì dùng UA Chrome cho các host chặn bot. Có host làm ngược lại: The Guardian trả 403 cho mọi UA bắt đầu bằng `Mozilla/5.0` từ 23/11/2026 nhưng nhận UA trơn, nên feed đó khai `plainUA: true` (`config/feeds.ts`) và `rss` gửi `WhatHappendDashboard/0.1`.
 - Tối đa **2 lần thử**:
   - HTTP 5xx hoặc 429: chờ 1,5 giây × số lần đã thử rồi thử lại.
   - HTTP 4xx khác: ném lỗi ngay, không retry.
-  - Lỗi mạng hoặc timeout: thử lại ngay một lần.
+  - Lỗi mạng hoặc timeout: thử lại ngay một lần. Vẫn lỗi thì ném `<errorText> (<host>)`, ví dụ `fetch failed: read ECONNRESET (gamma-api.polymarket.com)`. Chỉ ghi host, không ghi đường dẫn, vì có URL chứa key.
 
 ## 6. Store helpers (`lib/sources/store.ts`)
 
@@ -111,7 +123,7 @@ npm run fetch                    # in hướng dẫn và danh sách nguồn
 | `upsertSeries(db, seriesId, source, points: Point[])` | Upsert `observations`, cập nhật `series.updated_at`, bỏ điểm không hữu hạn |
 | `upsertQuotes(db, quotes: QuoteRow[])` | Upsert `quotes` |
 | `replaceItems(db, kind, items: ItemRow[])` | Thay toàn bộ snapshot của `kind`; `data` được `JSON.stringify` |
-| `replaceEvents(db, source, events: EventRow[])` | Thay events của `source`, giữ lại `title_vi` |
+| `replaceEvents(db, source, events: EventRow[])` | Thay events của `source`, giữ lại `title_vi`. Bản dịch chỉ giữ khi tiêu đề không đổi, như `replaceItems` (USGS sửa độ lớn và khoảng cách sau ước tính đầu). |
 | `hashId(input)` | sha1 → 16 ký tự hex |
 | `dayTs(date)` | 00:00 UTC của ngày tương ứng |
 

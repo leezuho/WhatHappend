@@ -27,6 +27,25 @@ const Resp = z.object({
   error: z.object({ message: z.string() }).optional(),
 });
 
+/**
+ * ArcGIS reports its errors in a 200 body, which the HTTP layer does not retry. The service has spells of them
+ * lasting seconds to a minute while the same query is fine before and after (10 of 21 runs failed in late
+ * November 2026; on the 30th "Invalid URL" was followed by a good answer 13 seconds later), so a page is asked
+ * again after 10, 20 and 30 seconds.
+ */
+const PASSING = /too many requests|invalid url|token required|object reference|unable to perform query|cannot perform query/i;
+const RETRIES = 3;
+
+async function readPage(url: string) {
+  for (let attempt = 0; ; attempt++) {
+    const r = await fetchJson(url, Resp, { timeoutMs: 60_000 });
+    if (!r.error && r.features) return { features: r.features, more: r.exceededTransferLimit === true };
+    const msg = r.error?.message ?? "no features in the response";
+    if (attempt >= RETRIES || !PASSING.test(msg)) throw new Error(`PortWatch: ${msg}`);
+    await new Promise((done) => setTimeout(done, 10_000 * (attempt + 1)));
+  }
+}
+
 /** "2026-11-08" → midnight UTC. */
 function dayOf(date: string): number {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(date);
@@ -57,14 +76,13 @@ export const portwatch: Source = {
         resultRecordCount: String(PAGE),
         f: "json",
       });
-      const r = await fetchJson(`${URL}?${params}`, Resp, { timeoutMs: 60_000 });
-      if (r.error || !r.features) throw new Error(`PortWatch: ${r.error?.message ?? "no features in the response"}`);
+      const r = await readPage(`${URL}?${params}`);
       for (const { attributes: a } of r.features) {
         const ts = dayOf(a.date);
         if (a.n_total !== null) total.get(a.portid)?.push({ ts, value: a.n_total });
         if (a.n_tanker !== null) tanker.get(a.portid)?.push({ ts, value: a.n_tanker });
       }
-      if (!r.exceededTransferLimit) break;
+      if (!r.more) break;
       if (offset > 50 * PAGE) throw new Error("PortWatch: too many pages");
     }
 

@@ -1,7 +1,7 @@
 import { getDb } from "@/lib/db";
 import { aiStatus } from "@/lib/ai/config";
 import { sources } from "@/lib/sources";
-import { isDue, missingEnv, runSource } from "@/lib/sources/runner";
+import { heartbeat, isDue, missingEnv, runSource, wokeAt } from "@/lib/sources/runner";
 import { WORKER_INFO_KEY, type WorkerInfo } from "@/lib/worker-info";
 import { changedSince, importGraph } from "./code-watch";
 import { acquireWorkerLock, refreshWorkerLock, releaseWorkerLock } from "./lock";
@@ -11,6 +11,12 @@ import { acquireWorkerLock, refreshWorkerLock, releaseWorkerLock } from "./lock"
 // the worker does not re-hit every API at once.
 
 const TICK_MS = 20_000;
+/**
+ * Slow sources (a model request of one to five minutes) wait until the machine has been awake this long. A laptop
+ * asleep wakes for under a minute every quarter of an hour: a brief started then is cut off, and each try costs
+ * one of the model's 20 requests a day whether or not the answer is ever read.
+ */
+const AWAKE_BEFORE_SLOW_MS = 3 * 60_000;
 /** A lock whose heartbeat is older than this belongs to a worker that died. */
 const LOCK_STALE_MS = 3 * TICK_MS;
 const db = getDb();
@@ -71,13 +77,17 @@ function tick() {
     shutdown(1);
     return;
   }
+  const frozen = heartbeat();
+  if (frozen) console.log(`${stamp()} awake after ${Math.round(frozen / 60_000)} min asleep`);
   try {
     checkCode();
   } catch (err) {
     console.error(`${stamp()} code check failed: ${errText(err)}`);
   }
+  const settled = Date.now() - wokeAt() >= AWAKE_BEFORE_SLOW_MS;
   for (const source of sources) {
     if (running.has(source.id) || missingEnv(source).length) continue;
+    if (source.slow && !settled) continue;
     try {
       if (!isDue(source, db)) continue;
     } catch (err) {
@@ -87,7 +97,7 @@ function tick() {
     running.add(source.id);
     runSource(source, db, (m) => console.log(`${stamp()} ${m}`))
       .then((r) => {
-        const line = r.ok ? `ok   ${r.id} (${r.count} rows, ${r.durationMs}ms)` : `FAIL ${r.id}: ${r.error}`;
+        const line = r.ok ? `ok   ${r.id} (${r.count} rows, ${r.durationMs}ms)` : `${r.skipped ? "skip" : "FAIL"} ${r.id}: ${r.error}`;
         console.log(`${stamp()} ${line}`);
       })
       // runSource catches the source's own errors; this catches failures to record them (e.g. SQLITE_BUSY).

@@ -80,6 +80,8 @@ export const RISK_OFF_MIN = 0.75;
 export const VIX_PANIC = 35;
 /** Sessions a new reading must hold before the regime changes. */
 export const HOLD_SESSIONS = 2;
+/** When a US session dated D (00:00 UTC) is over: 21:00 UTC, the close in winter and an hour after it in summer. */
+const US_CLOSE_UTC = 21 * 3_600_000;
 const LOOKBACK_SESSIONS = 15;
 /** HY OAS rise from its low of the last ~3 months that counts as a divergence, percentage points. */
 export const DIVERGENCE_PP = 0.5;
@@ -263,7 +265,10 @@ export function computeRegime(input: RegimeInputs, now = Date.now()): RegimeResu
     }
     run = k > 0 && readings[k - 1].regime === r.regime ? run + 1 : 1;
     if (r.regime === state) continue;
-    if (r.override || run >= HOLD_SESSIONS) {
+    // The newest session counts toward the hold once it is over. Yahoo lists the day's VIX bar hours before the
+    // open, and read as a held session it turned risk-off into neutral at 04:12 New York time on 24 November 2026.
+    const over = k < readings.length - 1 || now >= sessions[k] + US_CLOSE_UTC;
+    if (r.override || (run >= HOLD_SESSIONS && over)) {
       state = r.regime;
       since = sessions[r.override ? k : k - run + 1];
     }

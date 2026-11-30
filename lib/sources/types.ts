@@ -23,6 +23,8 @@ export interface Source {
   requiresEnv?: string[];
   /** Needs a configured AI provider; skipped otherwise. */
   needsAi?: boolean;
+  /** One request that takes minutes: not started right after the machine wakes (see worker/index.ts). */
+  slow?: boolean;
   /** Override the default "interval elapsed since last run" rule (e.g. daily brief at 06:00). */
   isDue?: (now: number, status: SourceStatusRow | undefined, db: DatabaseSync) => boolean;
   /** Fetch, validate, upsert. Returns the number of records written. */

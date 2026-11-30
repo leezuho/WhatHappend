@@ -16,6 +16,8 @@ export interface Feed {
   tech?: boolean;
   /** Host rejects non-browser user agents. */
   browserUA?: boolean;
+  /** Host rejects a client that calls itself "Mozilla/5.0" without being a browser: send the app's plain name. */
+  plainUA?: boolean;
   /** Where relative image paths resolve when it is not the feed's own host. */
   imageBase?: string;
 }
@@ -23,7 +25,8 @@ export interface Feed {
 export const FEEDS: Feed[] = [
   { name: "BBC", url: "https://feeds.bbci.co.uk/news/world/rss.xml", lang: "en" },
   { name: "BBC Business", url: "https://feeds.bbci.co.uk/news/business/rss.xml", lang: "en" },
-  { name: "The Guardian", url: "https://www.theguardian.com/world/rss", lang: "en" },
+  // 403 "Forbidden" for every "Mozilla/5.0 …" agent from 23 November 2026, 200 for a plain one.
+  { name: "The Guardian", url: "https://www.theguardian.com/world/rss", lang: "en", plainUA: true },
   { name: "Al Jazeera", url: "https://www.aljazeera.com/xml/rss/all.xml", lang: "en" },
   { name: "DW", url: "https://rss.dw.com/xml/rss-en-all", lang: "en" },
   { name: "France 24", url: "https://www.france24.com/en/rss", lang: "en" },

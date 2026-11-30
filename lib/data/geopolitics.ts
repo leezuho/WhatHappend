@@ -35,14 +35,24 @@ function windowMean(points: Point[], end: number, days = 7): number | null {
   return sel.length >= MIN_DAYS ? sel.reduce((a, p) => a + p.value, 0) / sel.length : null;
 }
 
-/** Non-overlapping 7-day means ending at the last point, oldest first. */
+/**
+ * Non-overlapping 7-day means ending at the last point, oldest first. `points` are oldest first; the weeks are
+ * taken off the tail in one pass (filtering all 1,400 days for each of 200 weeks took 40 ms a page load for the
+ * seven chokepoints' sparklines).
+ */
 export function weeklyMeans(points: Point[]): Point[] {
   if (!points.length) return [];
   const out: Point[] = [];
   const first = points[0].ts;
-  for (let end = points[points.length - 1].ts; end - 6 * DAY >= first; end -= 7 * DAY) {
-    const m = windowMean(points, end);
-    if (m !== null) out.push({ ts: end, value: m });
+  let i = points.length - 1;
+  for (let end = points[i].ts; end - 6 * DAY >= first; end -= 7 * DAY) {
+    let sum = 0;
+    let n = 0;
+    for (; i >= 0 && points[i].ts > end - 7 * DAY; i--) {
+      sum += points[i].value;
+      n++;
+    }
+    if (n >= MIN_DAYS) out.push({ ts: end, value: sum / n });
   }
   return out.reverse();
 }

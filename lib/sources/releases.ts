@@ -1,6 +1,6 @@
 import { SOURCE_META } from "@/config/sources";
 import { US_RELEASES } from "@/config/calendar";
-import { fetchText } from "./http";
+import { errorText, fetchText } from "./http";
 import { hashId, replaceItems } from "./store";
 import type { Source } from "./types";
 
@@ -46,7 +46,7 @@ export function parseFredCalendar(html: string): number[] {
 export const releases: Source = {
   id: "releases",
   ...SOURCE_META.releases,
-  async run({ db, log }) {
+  async run({ db }) {
     const now = Date.now();
     const from = new Date(now - DAY).toISOString().slice(0, 10);
     const to = new Date(now + AHEAD_DAYS * DAY).toISOString().slice(0, 10);
@@ -57,12 +57,13 @@ export const releases: Source = {
         const html = await fetchText(`https://fred.stlouisfed.org/releases/calendar?rid=${r.rid}&vs=${from}&ve=${to}`, { timeoutMs: 30_000 });
         for (const ts of parseFredCalendar(html)) rows.push({ id: hashId(`${r.rid}:${ts}`), title: r.name.en, ts, data: { rid: r.rid } });
       } catch (err) {
-        failed.push(`${r.rid}: ${err instanceof Error ? err.message : err}`);
+        failed.push(`${r.rid}: ${errorText(err)}`);
       }
       await new Promise((res) => setTimeout(res, 300));
     }
-    if (failed.length === US_RELEASES.length) throw new Error(failed.join(" | "));
-    if (failed.length) log(failed.join(" | "));
+    // The list is replaced whole: written from a partial read, it lost the CPI, jobs and GDP dates for a day
+    // (three such runs in late November 2026, each logged as ok). The stored list stays until every page is read.
+    if (failed.length) throw new Error(`${failed.length}/${US_RELEASES.length} release pages failed: ${failed.join(" | ")}`);
     if (!rows.length) throw new Error("no scheduled releases found; FRED's calendar page may have changed");
     rows.sort((a, b) => a.ts - b.ts);
     return replaceItems(db, "us_releases", rows);

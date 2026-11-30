@@ -51,3 +51,25 @@ test("worldIndexRows: session change from the quote, week/month/YTD from stored 
   const empty = rows.find((r) => r.id === "yahoo:^FTSE")!;
   assert.deepEqual([empty.price, empty.ch1d, empty.chYtd, empty.spark.length], [null, null, null, 0]);
 });
+
+test("worldIndexRows: a week back from the day of the price, not from now", () => {
+  const db = openDb(":memory:");
+  const day = (d: number) => Date.UTC(2026, 10, d);
+  // S&P 500 closes of November 2026; Monday the 30th in Hanoi, before New York opens: the newest price is Friday's.
+  upsertSeries(db, "yahoo:^GSPC", "yahoo", [
+    { ts: day(20), value: 6911 },
+    { ts: day(23), value: 7238 },
+    { ts: day(24), value: 7250 },
+    { ts: day(25), value: 7260 },
+    { ts: day(27), value: 7298 },
+  ]);
+  upsertQuotes(db, [{ seriesId: "yahoo:^GSPC", price: 7298, changePct: 0.5, ts: day(27) + 18 * 3600_000 }]);
+  const monday = day(30) + 9 * 3600_000;
+  const spx = worldIndexRows(db, "en", monday).find((r) => r.id === "yahoo:^GSPC")!;
+  assert.ok(Math.abs(spx.ch1w! - (7298 / 6911 - 1) * 100) < 1e-9, "Friday against the Friday before, not against Monday the 23rd");
+  // During Monday's session the price is Monday's, and the week starts at the close of Monday the 23rd.
+  upsertQuotes(db, [{ seriesId: "yahoo:^GSPC", price: 7310, changePct: 0.2, ts: day(30) + 16 * 3600_000 }]);
+  const live = worldIndexRows(db, "en", day(30) + 16 * 3600_000).find((r) => r.id === "yahoo:^GSPC")!;
+  assert.ok(Math.abs(live.ch1w! - (7310 / 7238 - 1) * 100) < 1e-9);
+  db.close();
+});

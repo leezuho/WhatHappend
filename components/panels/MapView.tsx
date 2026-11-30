@@ -175,7 +175,8 @@ export function MapView({
   const hazardGeo = useMemo(() => toGeo(visible.filter((e) => e.group !== "news"), newest), [visible, newest]);
   const alerts = useMemo(() => topAlerts(visible), [visible]);
   const byId = useMemo(() => new globalThis.Map(events.map((e) => [e.id, e])), [events]);
-  const fmt = new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+  // Vietnam time like the rest of the dashboard: with no zone, a server on UTC (Docker) and the browser printed different hours.
+  const fmt = new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { timeZone: "Asia/Ho_Chi_Minh", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 
   const counts = useMemo(() => {
     const c = { quake: 0, hazard: 0, news: 0 };

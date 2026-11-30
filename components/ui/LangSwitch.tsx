@@ -1,6 +1,6 @@
 "use client";
 
-import { locales, type Locale } from "@/lib/i18n";
+import { locales, type Locale } from "@/lib/locale";
 
 /**
  * One link that shows the current language and goes to the other one.

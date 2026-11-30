@@ -56,11 +56,17 @@ const SpIncident = z.object({
   impact: z.string().nullish(),
   created_at: z.string(),
   started_at: z.string().nullish(),
+  resolved_at: z.string().nullish(),
   shortlink: z.string().nullish(),
 });
 const SpStatus = z.object({ status: z.object({ indicator: z.string(), description: z.string() }) });
 const SpIncidents = z.object({ incidents: z.array(SpIncident) });
-const SpSummary = SpStatus.extend({ incidents: z.array(SpIncident) });
+const SpSummary = SpStatus.extend({ incidents: z.array(SpIncident).optional() });
+
+/** The incidents still open in a list that also keeps closed ones. */
+export function unresolved(incidents: z.infer<typeof SpIncident>[]): z.infer<typeof SpIncident>[] {
+  return incidents.filter((i) => !i.resolved_at && i.status !== "resolved" && i.status !== "postmortem");
+}
 
 export function statuspageStatus(
   status: z.infer<typeof SpStatus>["status"],
@@ -82,7 +88,11 @@ export function statuspageStatus(
 async function readStatuspage(s: StatusService): Promise<ServiceStatus> {
   if (s.kind === "statuspage-summary") {
     const r = await fetchJson(`${s.page}/api/v2/summary.json`, SpSummary);
-    return statuspageStatus(r.status, r.incidents, s.page);
+    if (r.incidents) return statuspageStatus(r.status, r.incidents, s.page);
+    // OpenAI's page left Statuspage for a host that keeps the same paths but lists no incidents in the summary
+    // and has no unresolved.json (404): the full list is there, closed incidents included.
+    const all = await fetchJson(`${s.page}/api/v2/incidents.json`, SpIncidents);
+    return statuspageStatus(r.status, unresolved(all.incidents), s.page);
   }
   // Two small calls instead of summary.json: Cloudflare's summary lists every PoP and weighs ~200 KB.
   const [st, inc] = await Promise.all([fetchJson(`${s.page}/api/v2/status.json`, SpStatus), fetchJson(`${s.page}/api/v2/incidents/unresolved.json`, SpIncidents)]);

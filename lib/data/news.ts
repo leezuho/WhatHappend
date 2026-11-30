@@ -59,9 +59,9 @@ export function clusterStories<T extends Story>(items: T[], lang: Locale, thresh
   for (const ws of words) for (const w of ws) df.set(w, (df.get(w) ?? 0) + 1);
   const idf = (w: string) => Math.log(1 + items.length / (df.get(w) ?? 1));
   const weight = words.map((ws) => ws.reduce((a, w) => a + idf(w), 0));
+  const sets = words.map((ws) => new Set(ws));
   const similar = (i: number, j: number) => {
-    const b = new Set(words[j]);
-    const shared = words[i].filter((w) => b.has(w));
+    const shared = words[i].filter((w) => sets[j].has(w));
     if (shared.length < 2) return false;
     return shared.reduce((a, w) => a + idf(w), 0) / Math.min(weight[i], weight[j]) >= threshold;
   };

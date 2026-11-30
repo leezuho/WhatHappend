@@ -6,14 +6,17 @@ import type { JsonAdapter } from "../provider";
 // Google Gemini API (AI Studio keys). Structured output via responseJsonSchema,
 // generated from the same zod schema we validate against.
 
+const REQUEST_TIMEOUT_MS = 8 * 60_000;
+
 const clients = new Map<string, GoogleGenAI>();
 
 function client(apiKey: string): GoogleGenAI {
   let c = clients.get(apiKey);
   if (!c) {
-    // Retry transient overloads ("model is experiencing high demand"). 429 is left to the
-    // scheduler: on free keys it is usually a daily quota that retrying cannot fix.
-    c = new GoogleGenAI({ apiKey, httpOptions: { retryOptions: { attempts: 4, initialDelay: 5, maxDelay: 60, httpStatusCodes: [500, 502, 503, 504] } } });
+    // No retries inside the client: generateJson retries an overload once and counts every request against the
+    // daily budget, which the client's own retries escaped. The longest good run so far took five minutes
+    // (the weekly notes); without a timeout a request caught by the laptop's sleep held its source for hours.
+    c = new GoogleGenAI({ apiKey, httpOptions: { timeout: REQUEST_TIMEOUT_MS, retryOptions: { attempts: 1 } } });
     clients.set(apiKey, c);
   }
   return c;

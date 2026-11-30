@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { SOURCE_META } from "@/config/sources";
 import { SURPRISE_DEFS, SURPRISE_SINCE, surpriseId, type SurpriseDef, type SurpriseKind } from "@/config/surprise";
+import { tx } from "@/lib/db";
 import { fetchJson } from "./http";
 import { upsertSeries } from "./store";
 import { MINUTE, type Source } from "./types";
@@ -128,17 +129,81 @@ export function pickReleases(day: string, rows: CalRow[], prior: PriorActual = (
   return { releases, notes };
 }
 
+/** US federal holidays on a fixed date (MM-DD); Thanksgiving is the fourth Thursday of November. */
+const FIXED_HOLIDAYS = new Set(["01-01", "06-19", "07-04", "11-11", "12-25"]);
+
+function isUsHoliday(ts: number): boolean {
+  const d = new Date(ts);
+  if (d.getUTCMonth() === 10 && d.getUTCDay() === 4 && d.getUTCDate() >= 22 && d.getUTCDate() <= 28) return true;
+  return FIXED_HOLIDAYS.has(iso(ts).slice(5));
+}
+
+/** Weekly jobless claims come out on Thursday, and on Wednesday when that Thursday is a federal holiday. */
+export function claimsOnSchedule(day: string): boolean {
+  const ts = Date.parse(`${day}T00:00:00Z`);
+  const wd = new Date(ts).getUTCDay();
+  return wd === 4 || (wd === 3 && isUsHoliday(ts + DAY));
+}
+
 /**
- * Weekly jobless claims come out on Thursday (Wednesday in a holiday week). When most of the days that list them
- * are not Thursdays, the calendar's date offset has changed and every release would be filed a day off. A single
- * odd day is history, not a shift: after the 2025 shutdown the backlog came out at 03:10 on Tuesday 18 November.
+ * When most of the days that list jobless claims are not their usual day, the calendar's date offset has changed
+ * and every release would be filed a day off. A single odd day among others is history, not a shift: after the
+ * 2025 shutdown the backlog came out at 03:10 on Tuesday 18 November. The Wednesday before Thanksgiving is on
+ * schedule: from 30 November 2026 it was the only claims day in the ten days read, and failed every run.
  */
 export function checkClaimsDays(days: Map<string, CalRow[]>): void {
   const withClaims = [...days].filter(([, rows]) => rows.some((r) => r.country === "United States" && r.eventName === "Initial Jobless Claims")).map(([day]) => day);
-  const thursdays = withClaims.filter((day) => new Date(`${day}T00:00:00Z`).getUTCDay() === 4).length;
-  if (withClaims.length && thursdays < withClaims.length / 2) {
-    throw new Error(`Nasdaq calendar lists jobless claims on ${withClaims.slice(0, 4).join(", ")}, ${thursdays} of ${withClaims.length} on a Thursday: the ?date= offset has changed`);
+  const usual = withClaims.filter(claimsOnSchedule).length;
+  if (withClaims.length && usual < withClaims.length / 2) {
+    throw new Error(`Nasdaq calendar lists jobless claims on ${withClaims.slice(0, 4).join(", ")}, ${usual} of ${withClaims.length} on the usual day: the ?date= offset has changed`);
   }
+}
+
+/** The rows of a day that carry a figure, as one string: what the day would store. */
+function printed(rows: CalRow[]): string {
+  return rows
+    .filter((r) => r.country === "United States" && parseFigure(r.actual))
+    .map((r) => [r.gmt, r.eventName.trim(), r.actual, r.consensus, r.previous].join("|"))
+    .sort()
+    .join("\n");
+}
+
+/**
+ * Days answered with the next day's releases. Now and then `?date=D` lists D's own releases instead of the day
+ * before's: in November 2026 seven releases (claims of the 12th, housing starts of the 18th, Michigan sentiment
+ * of the 20th…) were stored a day early as well as on their day, and counted twice by the surprise index. A day
+ * whose figures are word for word the next day's is such an answer; it is left out and read again next run.
+ */
+export function misfiledDays(days: Map<string, CalRow[]>): string[] {
+  return [...days.keys()].filter((day) => {
+    const next = days.get(iso(Date.parse(`${day}T00:00:00Z`) + DAY));
+    const p = printed(days.get(day)!);
+    return p !== "" && next !== undefined && p === printed(next);
+  });
+}
+
+/**
+ * Remove releases stored a day early by such an answer on an earlier run (the next day was not read with it, or
+ * not out yet): the same indicator with the same actual and consensus exactly a day later. Returns the rows removed.
+ */
+export function dropMisfiled(db: DatabaseSync, defs: SurpriseDef[] = SURPRISE_DEFS): number {
+  const early = db.prepare(
+    `SELECT a.ts FROM observations a
+     JOIN observations b ON b.series_id = a.series_id AND b.ts = a.ts + ${DAY} AND b.value = a.value
+     JOIN observations ca ON ca.series_id = ? AND ca.ts = a.ts
+     JOIN observations cb ON cb.series_id = ca.series_id AND cb.ts = b.ts AND cb.value = ca.value
+     WHERE a.series_id = ?`,
+  );
+  const del = db.prepare("DELETE FROM observations WHERE series_id = ? AND ts = ?");
+  let removed = 0;
+  for (const def of defs) {
+    const actual = surpriseId(def.key, "actual");
+    const cons = surpriseId(def.key, "cons");
+    for (const { ts } of early.all(cons, actual) as { ts: number }[]) {
+      removed += Number(del.run(actual, ts).changes) + Number(del.run(cons, ts).changes);
+    }
+  }
+  return removed;
 }
 
 /** Weekdays from `from` back to `to` (inclusive, newest first), at most `max`. */
@@ -199,7 +264,10 @@ export const surprise: Source = {
     const notes: string[] = [];
     const lastBefore = db.prepare("SELECT value FROM observations WHERE series_id = ? AND ts < ? ORDER BY ts DESC LIMIT 1");
     const prior: PriorActual = (key, before) => (lastBefore.get(surpriseId(key, "actual"), before) as { value: number } | undefined)?.value ?? null;
-    const store = (got: Map<string, CalRow[]>) => {
+    const store = (read: Map<string, CalRow[]>) => {
+      const misfiled = misfiledDays(read);
+      if (misfiled.length) log(`answered with the next day's releases, left for the next run: ${misfiled.join(", ")}`);
+      const got = new Map([...read].filter(([day]) => !misfiled.includes(day)));
       checkClaimsDays(got);
       for (const [day, rows] of [...got].sort(([a], [b]) => a.localeCompare(b))) {
         const picked = pickReleases(day, rows, prior);
@@ -234,6 +302,8 @@ export const surprise: Source = {
       if (back.error) throw back.error;
     }
     if (notes.length) log(`left out: ${notes.slice(0, 5).join("; ")}${notes.length > 5 ? ` (+${notes.length - 5})` : ""}`);
+    const dropped = tx(db, () => dropMisfiled(db));
+    if (dropped) log(`removed ${dropped} rows stored a day early`);
 
     if (backfillDone(db)) {
       const last = db.prepare("SELECT MAX(ts) AS ts FROM observations WHERE series_id = ?");

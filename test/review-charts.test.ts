@@ -536,6 +536,12 @@ test("parseRecap: interbank VND rates from Thời báo Ngân hàng's daily sente
     recapLinks('<a href="https://thoibaonganhang.vn/diem-lai-thong-tin-kinh-te-ngay-911-190427-190427.html">x</a><a href="https://thoibaonganhang.vn/diem-lai-thong-tin-kinh-te-ngay-911-190427-190427.html">y</a><a href="https://thoibaonganhang.vn/other.html">z</a>'),
     ["https://thoibaonganhang.vn/diem-lai-thong-tin-kinh-te-ngay-911-190427-190427.html"],
   );
+  // A day's recap under another title is read (23 November 2026); the weekly one is not.
+  const page = ["tuan-tu-23-2711-191409-191409", "ngay-2611-191302-191302", "truoc-ngay-nghi-van-hoa-viet-nam-191161"].map((slug) => `<a href="https://thoibaonganhang.vn/diem-lai-thong-tin-kinh-te-${slug}.html">x</a>`).join("");
+  assert.deepEqual(recapLinks(page), [
+    "https://thoibaonganhang.vn/diem-lai-thong-tin-kinh-te-ngay-2611-191302-191302.html",
+    "https://thoibaonganhang.vn/diem-lai-thong-tin-kinh-te-truoc-ngay-nghi-van-hoa-viet-nam-191161.html",
+  ]);
 });
 
 test("messages: no key repeated within an object (JSON keeps the last one silently)", () => {

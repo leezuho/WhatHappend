@@ -4,12 +4,11 @@ import type { SeriesKey } from "@/config/series";
 import { getDict, pick, type Locale } from "@/lib/i18n";
 import { fmtDate, fmtDateTime, fmtNumber, fmtPct, fmtRelative, fmtTime, fmtValue } from "@/lib/format";
 import { BRIEF_FRESH_MS, topStories } from "@/lib/data/news";
-import { getLatestBrief, getMapEvents, getNews, getTiles, getVietnam, requestNow, type NewsItem, type VietnamData } from "@/lib/queries";
+import { getLatestBrief, getNews, getNewsDay, getTiles, getVietnam, requestNow, type NewsItem, type VietnamData } from "@/lib/queries";
 import { getForeignFlows } from "@/lib/queries-vietnam";
 import { EmptyState, PanelSkeleton } from "@/components/ui/Panel";
 import { Tabs } from "@/components/ui/Tabs";
 import { Thumb } from "@/components/ui/Thumb";
-import { MapView } from "./MapView";
 import { NewsList, Related } from "./NewsList";
 import { BriefRefresh } from "./BriefRefresh";
 
@@ -65,8 +64,8 @@ export function NewsTabs({ lang }: { lang: Locale }) {
  */
 async function SummaryBody({ lang }: { lang: Locale }) {
   const d = getDict(lang);
-  const [{ view, hasKey, requestedAt }, items, now] = await Promise.all([getLatestBrief(lang), getNews(lang), requestNow()]);
-  const refresh = hasKey && <BriefRefresh label={d.brief.regenerate} requestedLabel={d.brief.requested} pending={requestedAt !== null} />;
+  const [{ view, hasKey, requestedAt }, items, now] = await Promise.all([getLatestBrief(lang), getNewsDay(lang), requestNow()]);
+  const refresh = hasKey && <BriefRefresh key={view?.createdAt ?? 0} label={d.brief.regenerate} requestedLabel={d.brief.requested} pending={requestedAt !== null} />;
   const brief = view && now - view.createdAt < BRIEF_FRESH_MS ? view : null;
 
   if (!brief) {
@@ -200,34 +199,6 @@ export async function NewsBody({ lang }: { lang: Locale }) {
   const items = await getNews(lang);
   if (!items.length) return <EmptyState lang={lang} />;
   return <NewsList items={items} now={await requestNow()} labels={d.news} locale={lang} />;
-}
-
-// ---------------------------------------------------------------- map
-
-export async function MapBody({ lang }: { lang: Locale }) {
-  const d = getDict(lang);
-  const events = await getMapEvents(lang);
-  if (!events.length) return <EmptyState lang={lang} />;
-  return (
-    <MapView
-      events={events}
-      locale={lang}
-      labels={{
-        groups: { quake: d.map.quake, hazard: d.map.hazard, news: d.map.news },
-        alert: d.map.alert,
-        list: d.map.list,
-        map: d.map.map,
-        alerts: d.map.alerts,
-        alertsHint: d.map.alertsHint,
-        world: d.map.world,
-        globe: d.map.globe,
-        flat: d.map.flat,
-        fade: d.map.fade,
-        pulse: d.map.pulse,
-        levels: d.map.levels,
-      }}
-    />
-  );
 }
 
 // ---------------------------------------------------------------- Vietnam

@@ -178,7 +178,7 @@ Ghi bởi nguồn `insights` (worker). Đọc bởi `getHighlights()` / `getInsi
 | `key` | TEXT NOT NULL | Cái đã đổi, để bỏ lặp: `risk-off`, `ai:cooling`, `brent:warn`, `brent:week:-`, id lịch, mã CVE |
 | `data` | TEXT NOT NULL | JSON `ChangeData` (`lib/data/changes.ts`), dạng theo `kind` |
 
-Chỉ mục `changes_at (at DESC)` và `changes_key (kind, key, at)`. Ghi bởi nguồn `changes` (worker, mỗi 15 phút, LLDD 03 §8); cùng `kind` + `key` đã ghi trong cửa sổ lặp của loại đó thì bỏ (`regime`, `theme` 1 ngày, `threshold` 3 ngày, `move` 20 giờ, `release`, `kev` 30 ngày). Giữ 30 ngày. Đọc bởi `getChanges()` cho dải "Có gì mới từ lần trước" (LLDD 04 §3). Bảng mới tạo bằng `CREATE TABLE IF NOT EXISTS`, nên DB cũ không cần xóa.
+Chỉ mục `changes_at (at DESC)` và `changes_key (kind, key, at)`. Ghi bởi nguồn `changes` (worker, mỗi 15 phút, LLDD 03 §8); cùng `kind` + `key` đã ghi trong cửa sổ lặp của loại đó thì bỏ (`regime`, `theme` 1 ngày, `threshold` 3 ngày, `move` 20 giờ, `release`, `kev` 30 ngày). Giữ 30 ngày. Đọc bởi `getChanges()` cho dải "Có gì mới từ lần trước" (LLDD 04 §3). Bảng mới tạo bằng `CREATE TABLE IF NOT EXISTS`, nên DB cũ không cần xóa. Biến động 7 ngày (`move` với `horizon: "week"`) có cửa sổ bỏ lặp riêng 5 ngày thay cho 20 giờ: một biến động tuần kéo dài nhiều ngày từng được ghi lại gần như mỗi ngày (nguồn cung stablecoin: 6 lần trong 11 ngày, tháng 11/2026).
 
 ## 4. Quy ước id
 
@@ -199,7 +199,7 @@ Chỉ mục `changes_at (at DESC)` và `changes_key (kind, key, at)`. Ghi bởi 
 | `upsertSeries(db, seriesId, source, points)` | `observations` + `series` | Upsert từng điểm trong 1 transaction, cập nhật `series.updated_at`. Trả về số điểm hợp lệ |
 | `upsertQuotes(db, quotes)` | `quotes` | Upsert theo `series_id` |
 | `replaceItems(db, kind, items)` | `items` | Xóa toàn bộ `kind` rồi chèn lại theo thứ tự (`rank` = vị trí). Đây là thay snapshot. Dòng không tự mang `titleVi` thì **giữ `title_vi` cũ** khi cùng `id` và tiêu đề không đổi, để kèo Polymarket hay bài Hugging Face không bị gửi đi dịch lại sau mỗi lần chạy |
-| `replaceEvents(db, source, events)` | `events` | Đọc trước các `title_vi` đã có, xóa toàn bộ events của `source`, chèn lại và **giữ lại `title_vi`** theo id để không phải dịch lại. Bỏ qua điểm có tọa độ không hợp lệ |
+| `replaceEvents(db, source, events)` | `events` | Đọc trước các `title_vi` đã có, xóa toàn bộ events của `source`, chèn lại và **giữ lại `title_vi`** theo id khi tiêu đề không đổi (đổi thì để NULL cho `translate` dịch lại) để không phải dịch lại. Bỏ qua điểm có tọa độ không hợp lệ |
 | `upsertEvents(db, source, events)` | `events` | Upsert theo `id` (dùng cho GDELT: ô lưới 1° cập nhật dần, có `title_vi` ghi sẵn); nguồn tự xóa ô cũ hơn 24 giờ |
 | Articles (trong `rss.ts`) | `articles` | `INSERT OR IGNORE` theo `id` (hash URL chuẩn hóa); xóa bài cũ hơn 14 ngày. Trùng tin giữa các báo (cùng `title_key`) **không** bị bỏ khi ghi mà được gộp lúc đọc (`getNews`) |
 

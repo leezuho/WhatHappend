@@ -55,7 +55,13 @@ test("computeRegime v2: a stress reading must hold two sessions before the regim
   assert.equal(one.pending, "risk-off");
   assert.ok(one.score! >= 0.75);
 
-  const two = computeRegime({ vix: noisy(15, 2, [30, 30]), credit: noisy(2, -0.2, [3.5, 3.5]) });
+  // The second session counts once it is over (21:00 UTC), not from the moment its bar appears before the open.
+  const today = dayTs(Date.now());
+  const stressed = { vix: noisy(15, 2, [30, 30]), credit: noisy(2, -0.2, [3.5, 3.5]) };
+  const early = computeRegime(stressed, today + 9 * 3600_000);
+  assert.equal(early.regime, "neutral", "04:00 in New York: the second session has not happened");
+  assert.equal(early.pending, "risk-off");
+  const two = computeRegime(stressed, today + 22 * 3600_000);
   assert.equal(two.regime, "risk-off");
   assert.equal(two.pending, null);
   assert.equal(two.since, dayTs(Date.now()) - DAY, "the run started the session before");

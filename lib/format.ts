@@ -1,4 +1,4 @@
-import { intlLocale, type Locale } from "@/lib/i18n";
+import { intlLocale, type Locale } from "@/lib/locale";
 import type { Freq, SeriesDef } from "@/config/series";
 import type { TileData } from "@/lib/data/series";
 

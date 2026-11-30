@@ -44,19 +44,23 @@ export interface AssetClassRow {
 
 /** A reader for one instrument's row, with its statement prepared once. */
 function marketReader(db: DatabaseSync, now: number) {
-  const quote = db.prepare("SELECT price, change_pct FROM quotes WHERE series_id = ?");
+  const quote = db.prepare("SELECT price, change_pct, ts FROM quotes WHERE series_id = ?");
   const yearStart = Date.UTC(new Date(now).getUTCFullYear(), 0, 1);
   return (id: string): MarketRow => {
     const points = getPoints(db, id, now - 400 * DAY);
-    const live = quote.get(id) as { price: number; change_pct: number | null } | undefined;
+    const live = quote.get(id) as { price: number; change_pct: number | null; ts: number } | undefined;
     const price = live?.price ?? points.at(-1)?.value ?? null;
     const since = (ts: number) => (price === null ? null : changeSince(points, price, ts));
+    // A week and a month back from the day of the price, not from now: on a Monday in Hanoi the newest US price
+    // is Friday's close, and counted from now its "week" began at the previous Monday's close, a session short
+    // (S&P 500 on 2026-11-30: +0.8% shown, +5.6% from Friday to Friday).
+    const asOf = Math.min(now, live?.ts ?? points.at(-1)?.ts ?? now);
     return {
       id,
       price,
       ch1d: live?.change_pct ?? null,
-      ch1w: since(now - 7 * DAY),
-      ch1m: since(now - 30 * DAY),
+      ch1w: since(asOf - 7 * DAY),
+      ch1m: since(asOf - 30 * DAY),
       chYtd: since(yearStart - 1),
       spark: thin(points.filter((p) => p.ts >= now - 365 * DAY)),
     };

@@ -100,5 +100,7 @@ try {
 } finally {
   chrome.kill();
   await sleep(300);
-  rmSync(profile, { recursive: true, force: true });
+  // Chrome is still writing its profile for a moment after the kill: without retries this threw ENOTEMPTY
+  // about one run in three and the script exited 1 with the screenshot already saved.
+  rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }

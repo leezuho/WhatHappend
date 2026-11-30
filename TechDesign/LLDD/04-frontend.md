@@ -68,7 +68,7 @@ Giữ có chủ ý: Ticker (dính trên đầu mọi trang, BR-01); tile tóm t�
 | Có gì mới từ lần trước | `WhatsNewBody` (`WhatsNew.tsx`, server: viết câu) → `WhatsNewList` (`components/ui/WhatsNewList.tsx`, client: lọc theo lần xem trước) | `changes` |
 | Chủ đề chi phối | `ThemesBody` (`ThemePanels.tsx`), mỗi chủ đề một thẻ (`ThemeCard`) | `themes`, `yahoo`, `fred`, `rss` |
 | Tin tức hôm nay | `NewsTabs` (`ContentPanels.tsx`): `Tabs fill` với tab Tin nổi bật (`SummaryBody` + `BriefRefresh`; chọn chuyện bằng `topStories`, `lib/data/news.ts`) và tab Tất cả tin (`NewsBody` → `NewsList`, client, lọc region/topic, cuộn trong 560px) | `brief`, `rss`, `translate` |
-| Bản đồ | `MapBody` → `MapView` (client) | `usgs`, `gdacs`, `eonet`, `gdelt` |
+| Bản đồ | `MapBody` (`components/panels/MapBody.tsx`, tách khỏi `ContentPanels.tsx` để trang Việt Nam, vốn dùng các khối vàng/tỷ giá ở file đó, không tải thư viện bản đồ 1,1 MB) → `MapView` (client) | `usgs`, `gdacs`, `eonet`, `gdelt` |
 | Eo biển và kênh đào | `ChokepointsBody` (`GeoPanels.tsx`): bảng 7 eo biển (`chokepointRows`, `lib/data/geopolitics.ts`) | `portwatch` |
 | Rủi ro địa chính trị theo nước | `GprCountriesBody` (`GeoPanels.tsx`): heatmap 16 nước × 24 tháng (`gprHeatmap`) | `gprc` |
 | Trừng phạt và thương mại của Mỹ | `UsPolicyBody` (`GeoPanels.tsx`): tab Tất cả / Trừng phạt / Thương mại và xuất khẩu | `uspolicy` |
@@ -115,7 +115,7 @@ Ghi chú hành vi từng panel:
 - **Hàng 1:** Tin tức hôm nay và Lịch nằm cạnh nhau. `Tabs fill` cho tab đang mở chiếm phần cao còn lại của panel, nên chân tab Tin nổi bật (`mt-auto`) luôn nằm đáy panel. Tab Tất cả tin cuộn trong 560px để hàng không cao vọt khi đổi tab.
   - **Tab Tin nổi bật, khi có bản tin trong 30 giờ qua** (`BRIEF_FRESH_MS`: một ngày cộng chỗ cho lần chạy 06:00 và các lần thử lại): tiêu đề bản tin, dòng "Bản tin AI · giờ viết", 3 ý đầu (còn lại sau "Xem thêm"); rồi "Mới sau bản tin": tối đa 5 chuyện đăng từ lúc viết bản tin, chọn theo số báo cùng đưa (`alsoIn`, bằng nhau thì mới hơn trước), in theo giờ mới nhất trước, mỗi dòng: giờ (hôm nay chỉ giờ, ngày trước thêm thứ), tiêu đề, "báo +N" (tooltip là tên các báo). Bỏ chuyện thể thao (như đầu vào của bản tin) và chuyện bản tin đã dẫn: so URL của chuyện và của các tiêu đề gộp vào nó với `BriefView.cited`, là URL các bài được dẫn cộng mọi bản sao cùng `title_key` (`sameTitleUrls`; khi đọc tin, các bài trùng tiêu đề chỉ giữ một URL, không chắc là URL được dẫn). Sau đó "Cần theo dõi", chân "Dựa trên N tin · model" và nút "Viết lại".
   - **Không có bản tin, hoặc bản tin cũ hơn 30 giờ:** "Được đưa tin nhiều nhất 24 giờ qua", 6 chuyện xếp theo số báo cùng đưa, mỗi chuyện có báo +N, thời gian tương đối, "+N bài cùng chuyện" và ảnh. Chân ghi lý do: chưa có key (`brief.needsKey`), bản tin gần nhất đã cũ kèm giờ viết, hoặc chưa có bản tin (`brief.empty`); có key thì có nút "Viết lại". Badge "Lỗi nguồn" của panel vẫn hiện khi job `brief` lỗi.
-- **Thị trường thế giới:** chỉ số chính của mỗi nền kinh tế trên trang Vĩ mô, cộng Russell 2000, Hang Seng và TAIEX; Châu Mỹ và Châu Âu một cột, Châu Á – Thái Bình Dương một cột (hai cột từ `xl`). Cột: điểm, phiên gần nhất (`change_pct` của quote, sàn đang mở hay đã đóng), 1 tuần, 1 tháng, từ đầu năm (`changeSince` trên giá đóng cửa, `lib/data/markets.ts`) và sparkline 1 năm. Ô % tô nền `up`/`down` 3 mức, thang riêng từng cột (`HEAT_STEPS`: phiên 0,5/1,5/3%, tuần 1/3/6%, tháng 2/5/10%, năm 5/15/30%); chữ vẫn màu `ink` và có dấu nên không phụ thuộc màu. Dòng tóm tắt đếm số thị trường tăng và nêu chỉ số mạnh nhất, yếu nhất. Mobile chỉ giữ tên, phiên và từ đầu năm. Tính bằng nội tệ.
+- **Thị trường thế giới:** chỉ số chính của mỗi nền kinh tế trên trang Vĩ mô, cộng Russell 2000, Hang Seng và TAIEX; Châu Mỹ và Châu Âu một cột, Châu Á – Thái Bình Dương một cột (hai cột từ `xl`). Cột: điểm, phiên gần nhất (`change_pct` của quote, sàn đang mở hay đã đóng), 1 tuần, 1 tháng, từ đầu năm (`changeSince` trên giá đóng cửa, `lib/data/markets.ts`) và sparkline 1 năm. Ô % tô nền `up`/`down` 3 mức, thang riêng từng cột (`HEAT_STEPS`: phiên 0,5/1,5/3%, tuần 1/3/6%, tháng 2/5/10%, năm 5/15/30%); chữ vẫn màu `ink` và có dấu nên không phụ thuộc màu. Dòng tóm tắt đếm số thị trường tăng và nêu chỉ số mạnh nhất, yếu nhất. Mobile chỉ giữ tên, phiên và từ đầu năm. Tính bằng nội tệ. Cột 1 tuần và 1 tháng lùi từ ngày của mức giá đang hiện (giờ của quote, hoặc nến cuối), không lùi từ `now`: sáng thứ Hai ở Hà Nội giá Mỹ mới nhất là giá đóng cửa thứ Sáu, tính từ `now` thì "tuần" bắt đầu ở giá đóng cửa thứ Hai tuần trước, hụt một phiên (S&P 500 ngày 30/11/2026: hiện +0,8%, đúng ra +5,6%). Bảng cổ phiếu công nghệ tính cột 1 tháng cùng cách.
 - **Hàng hoá:** dầu Brent, WTI, khí Henry Hub, khí TTF; vàng, bạc, đồng; lúa mì, ngô, gạo, cà phê arabica (gạo và cà phê vì Việt Nam xuất khẩu nhiều). Cột và tô nền như Thị trường thế giới (`MarketTable` + `MoveSummary` trong `components/panels/MarketTable.tsx`, `commodityRows` trong `lib/data/markets.ts`); sau tên là đơn vị của hợp đồng (`$/thùng`, `¢/giạ`…).
 - **Các lớp tài sản năm nay:** cổ phiếu Mỹ (`^GSPC`), thế giới (`ACWI`), mới nổi (`EEM`), VN-Index, trái phiếu Mỹ 7–10 năm (`IEF`), vàng, dầu Brent, đồng, DXY, Bitcoin; % so với giá đóng cửa cuối năm trước (`assetClassRows`), thanh xanh/đỏ theo dấu. ETF chỉ tính giá, không gồm cổ tức và coupon (chú thích ghi rõ).
 - **Hàng 3c, vị thế trên thị trường tương lai** (từ 2026-11-11, TODO P2): số liệu từ `cotRows` (`lib/data/cot.ts`, LLDD 02 §2.12), web đọc qua `getCot`. Dòng đầu tóm tắt các thị trường gần đỉnh và gần đáy 3 năm. Hai bảng, hàng hoá và tài chính (cạnh nhau từ `lg`), mỗi dòng: tên và nhóm nhà đầu tư (tooltip giải thích nhóm), vị thế ròng (K/M hợp đồng, có dấu), % hợp đồng mở, thay đổi trong tuần (từ `sm`), thanh hạng 0–100 có chấm và số, sparkline % hợp đồng mở 3 năm (từ `md`). Thanh tô hai đầu 10%; chấm màu `warning` khi hạng ≥ 90 hoặc ≤ 10 và thêm nhãn "Gần đỉnh/đáy 3 năm", còn lại chấm `ink-2`. Không tô xanh/đỏ vì mua ròng không phải là tốt. Chân panel ghi ngày thứ Ba của báo cáo.
@@ -318,6 +318,7 @@ Màu trạng thái dịch vụ: bình thường `good`, bảo trì `s1`, gián �
   - Có `lastOk` → hiện "Cập nhật HH:MM" (giờ Asia/Ho_Chi_Minh), trước đó là chấm `bg-good` khi dữ liệu còn mới; khi cũ hoặc lỗi thì chấm này thay bằng nhãn "Dữ liệu cũ"/"Lỗi nguồn" có chấm `bg-warning`.
   - Panel stale khi có nguồn mà `now − last_ok > 3 × intervalMs`, **hoặc** lần chạy gần nhất lỗi (`ok = 0`). Khi đó hiện chip gồm chấm `bg-warning` và nhãn "Lỗi nguồn" hoặc "Dữ liệu cũ", tooltip liệt kê `source: error`. Trạng thái không bao giờ chỉ thể hiện bằng màu.
 - **Thân panel** nằm trong `<Suspense fallback={<PanelSkeleton/>}>`. `EmptyState` hiện khi không có dữ liệu.
+- **Lỗi trong thân panel** dừng ở panel đó: `Panel` bọc `Suspense` bằng `PanelBoundary` (`components/ui/PanelBoundary.tsx`, client, tạo bằng `catchError` của `next/error`), hiện `common.panelError` và nút `common.retry`. Trước 2026-11-30 ứng dụng không có error boundary nào: một panel đọc phải blob JSON sai hình (worker cũ, dòng sửa tay) là cả trang thành màn hình lỗi của Next.
 
 ## 5. Query layer (`lib/queries.ts`, `lib/data/series.ts`)
 
@@ -334,14 +335,15 @@ Màu trạng thái dịch vụ: bình thường `good`, bảo trì `s1`, gián �
 | `getHistory(ids, days)` | Lịch sử cho small multiples |
 | `getRegime()` | Kết quả Risk Regime ([LLDD 06](06-risk-regime.md)), qua `regimeFromDb` (`lib/data/regime.ts`) |
 | `getTicker()` | Mọi quote cho dải ticker |
-| `getMapEvents(lang)` | Sự kiện 14 ngày, gán nhóm `quake` / `hazard` / `news` |
-| `getNews(lang, limit)` | Tin 3 ngày, gộp theo `title_key` (kèm danh sách "cùng tin") |
+| `getMapEvents(lang)` | Sự kiện 14 ngày, gán nhóm `quake` / `hazard` / `news`. Đọc hai lần: mọi nguồn trừ GDELT (tối đa 600) và GDELT (500 mới nhất); chung một `LIMIT 600` thì riêng GDELT (674 điểm trong một ngày, 30/11/2026) đã đẩy hết cháy rừng và 68/93 trận động đất ra ngoài |
+| `getNews(lang, limit)` | Tin 3 ngày, gộp theo `title_key` (kèm danh sách "cùng tin"); 120 chuyện mới nhất. Đọc và gộp một lần mỗi request (`cache`) từ 600 bài mới nhất, dùng chung với `getNewsDay(lang)` |
+| `getNewsDay(lang)` | Cùng danh sách, không cắt 120, cho tab "Tin nổi bật" xếp theo số báo đưa tin trong 24 giờ: 120 chuyện chỉ lùi được 14 giờ ngày 30/11/2026 (173 chuyện trong 24 giờ) |
 | `getLatestBrief(lang)` | Brief mới nhất, có key hay không, thời điểm đã yêu cầu viết lại |
 | `getVietnam(lang)` | Dữ liệu panel Việt Nam |
 | `getItems(kind, lang)` | Snapshot list theo `kind`, ưu tiên `title_vi` khi locale `vi` |
 | `getCalendar(lang, days)` | Lịch đã gộp (xem §3) |
 | `getEnv(lang)` | CO₂, GISTEMP, AQI, WHO |
-| `getWatchlist()` | Danh sách `SeriesKey` đã ghim |
+| `getWatchlist()` | Danh sách `SeriesKey` đã ghim (lọc qua `isSeriesKey`) |
 | `requestNow()` | `Date.now()` theo từng request, dùng cho nhãn "x phút trước" (tránh gọi hàm không thuần trong lúc render) |
 
 - Đơn vị hiển thị: Claims dùng số thô (ngưỡng 260 000 / 300 000); bảng cân đối Fed hiển thị theo nghìn tỷ USD (`$T`, FRED đơn vị triệu ÷ 1e6).
@@ -351,7 +353,7 @@ Màu trạng thái dịch vụ: bình thường `good`, bảo trì `s1`, gián �
 | Route | Hành vi |
 |---|---|
 | `POST /api/brief` | Chỉ ghi cờ `kv['brief:force']`. Worker thấy cờ ở tick kế tiếp và viết brief (tối đa một lần mỗi 10 phút); web không gọi AI |
-| `GET /api/series/[key]?days=` | Lịch sử một `SeriesKey` (7–3650 ngày, mặc định 730) cho hộp thoại chi tiết; khóa lạ → 404 |
+| `GET /api/series/[key]?days=` | Lịch sử một `SeriesKey` (7–3650 ngày, mặc định 730) cho hộp thoại chi tiết; khóa lạ → 404. Khóa kiểm bằng `isSeriesKey` (`config/series.ts`: chuỗi và là khóa riêng của `SERIES`); `key in SERIES` từng nhận cả `constructor`, ghim qua API thì trang Tổng quan lỗi ở mọi lần tải |
 | `POST /api/watchlist` `{ key, on }` | Ghim/bỏ ghim một `SeriesKey` vào bảng `watchlist` (cột `series_id` lưu `SeriesKey`) |
 
 Hai route `POST` trả 403 cho request mà trình duyệt đánh dấu là từ origin khác (`Sec-Fetch-Site` khác `same-origin`/`none`, hoặc `Origin` khác host), xem `lib/same-origin.ts`. Next.js không chống CSRF cho route handler và ứng dụng không có đăng nhập, nên nếu thiếu bước này thì bất kỳ trang nào đang mở cũng gửi được `POST` tới localhost. Request không có hai header đó (curl, script trên máy) vẫn được nhận.
@@ -456,7 +458,7 @@ Style nền, khung thế giới và `tuneLabels` nằm trong `components/panels/
 
 - `messages/en.json` là hình mẫu kiểu (`Dict`). `messages/vi.json` được gán kiểu `Dict`, nên thiếu khóa là lỗi TypeScript.
 - Mọi chuỗi giao diện (kể cả `aria-label`, nhãn sản phẩm vàng, tên thành phần Risk Regime, tiêu đề FOMC trong `getCalendar`) lấy từ `getDict(lang)`. Không viết `lang === "vi" ? … : …` hay bảng `{ en, vi }` trong component. Component client nhận chuỗi qua props từ server component.
-- `lib/i18n.ts`:
+- `lib/locale.ts` (không import catalog, an toàn cho bundle client; `lib/format.ts` và component client import từ đây) và `lib/i18n.ts` (catalog + `getDict`, `Dict`; export lại mọi thứ của `lib/locale.ts`). Trước 2026-11-30 `lib/format.ts` import `lib/i18n.ts` nên mọi trang gửi cả hai catalog (121 KB) xuống trình duyệt:
   - `locales = ["vi", "en"]`, `defaultLocale = "vi"`;
   - `hasLocale`, `getDict`;
   - `Bi = { en, vi }` + `pick(text, locale)` cho chuỗi song ngữ khai báo trong config;

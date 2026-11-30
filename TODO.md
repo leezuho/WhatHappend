@@ -2,6 +2,44 @@
 
 Việc đã chốt nhưng để làm sau. Thiết kế chung của trang Vĩ mô ở BRD-21 (`BRD/02-business-requirements.md`) và LLDD 04 §3b.
 
+## Review code (2026-11-30): việc còn lại
+
+Rà toàn bộ code cùng `fetch_log` 7 ngày. Phần đã sửa ghi trong các LLDD 01–05 và 07. Dưới đây là những gì đã xác minh nhưng chưa sửa, vì cần quyết định hoặc chưa đủ bằng chứng.
+
+Cần quyết định:
+
+- [ ] **Bản tin AI khi model `brief` quá tải.** Từ 23/11 đến 29/11 không bản tin nào được viết (`gemini-flash-latest`: 503 "high demand", rồi hết 20 lượt/ngày); bản 30/11 là backfill tay. Đã sửa cách đếm lượt, bỏ retry ngầm của SDK, thêm timeout và không khởi động lúc máy vừa thức, nhưng nếu model vẫn quá tải thì vẫn không có bản tin. Hai hướng: cho `brief` lùi về model `fast` khi 503 hai lần liên tiếp (chân panel đã ghi tên model), hoặc dùng gói trả phí. `themes` đã có sẵn kiểu lùi này (`pickTier`).
+- [ ] **Giá vàng khi `vang.today` bị chặn** (`lib/sources/sjc.ts`): bản dự phòng PNJ thay danh sách 4 dòng bằng 2 dòng và vẫn báo ok; ngày 30/11, 15/18 lần chạy dùng dự phòng, ba series SJ9999/DOHNL/BTSJC đứng từ 08:00. Nên ghi đè lên danh sách cũ thay vì thay cả danh sách, và báo trạng thái "đang dùng dự phòng".
+- [ ] **`arena` khi thiếu trang `/rows`** (`lib/sources/arena.ts`): đang ghi log và chạy tiếp theo thiết kế, nhưng khi đó `ai_value` mất model hạng 101–300 và `ai_value_new` liệt kê model đã có điểm là "chưa chấm". 7 ngày qua chưa xảy ra. Hướng: thiếu trang thì giữ nguyên snapshot cũ.
+- [ ] **CPI Mỹ so cùng kỳ của tháng 10/2026.** FRED không có số tháng 10/2025 (BLS bỏ kỳ đó), nên `yoyOf` (`lib/data/series.ts`) bỏ luôn tháng 10/2026: tile CPI, CPI lõi, phân rã lạm phát và hai chỉ số của chủ đề "Lạm phát Mỹ và Fed" vẫn đứng ở tháng 9 dù chỉ số tháng 10 đã lưu. Khi tháng 11 về, "thay đổi so với kỳ trước" sẽ là chênh lệch hai tháng. Hướng: nội suy mức gốc từ tháng 9 và 11/2025 rồi đánh dấu "≈", hoặc ít nhất ghi rõ kỳ mới nhất chưa tính được. `actualValue` trong `lib/sources/calendar.ts` dùng cùng phép khớp tháng.
+- [ ] **Quote VIX sai lúc 12:30 trưa.** Bảng `changes` có 7 dòng `vix:day:-` từ −44% đến −53% (12–27/11, 05:23–05:43 UTC, trước giờ giao dịch). Bộ lọc giá 0 thêm ngày 30/11 xử lý được lợi suất 10 năm (7 dòng z khoảng −110) nhưng không bắt được ca này vì giá khác 0. Hướng: chỉ tin `change` của quote khi `price − change` khớp một mức đóng cửa gần đây, hoặc chỉ ghi biến động khi nó còn nguyên ở lần chạy sau.
+- [ ] **Giá vàng SJC lưu theo giờ nhưng khai là chuỗi ngày** (`config/series.ts`, `sjcGold`): mức đổi trên tile là so với giờ trước; 94% bước theo giờ bằng 0 nên mỗi lần đổi giá thành "biến động bất thường" (6 dòng trong `changes`, z tới −7,3); phép thử đỉnh/đáy 1 năm chạy trên 30 ngày dữ liệu. Hướng: gom về giá cuối mỗi ngày Hà Nội (`dailyLast` có sẵn) trước khi tính tile và điểm đáng chú ý. `gdpnow` cũng khai ngày trong khi lưu theo quý.
+- [ ] **Trạng thái chủ đề chưa có vùng đệm** (`lib/data/themes.ts`, `statusOf`): năng lượng đổi hạ nhiệt → đi ngang ở −0,4998 rồi về lại hạ nhiệt ở −0,5033 trong 75 phút ngày 18/11. Hướng: bật ở ±0,5, tắt ở ±0,35. Liên quan: nhật ký bỏ lặp theo đích đến, nên A → B → A → B trong 24 giờ để lại dòng cuối trái với trạng thái thật.
+- [ ] **Ngày công bố của Cục Thống kê**: `GSO_RELEASE_DAY = 6` (`config/vietnam.ts`) nhưng 8 báo cáo gần nhất đăng ngày 3–4; lịch và bản tin đang đặt kỳ tới vào Chủ nhật 6/12/2026.
+- [ ] **Trọng số theo tuổi dữ liệu của Risk Regime tính bằng ngày lịch**: qua cuối tuần `BAA10Y` (số mới nhất 24/11) tụt còn nửa trọng số, điểm tăng 0,34 → 0,45 (28 → 29/11) dù không có số mới. Hướng: tính tuổi theo ngày làm việc; cần chạy lại phép kiểm lịch sử của LLDD 06 trước khi đổi.
+- [ ] **Lãi suất liên ngân hàng thứ Sáu**: chỉ có trong bản tin tuần của Thời báo Ngân hàng, mà số ở đó lệch với bản tin ngày (LLDD 02 §7.4d), nên thứ Sáu chưa có điểm. Cần nguồn khác nếu muốn đủ 5 phiên.
+
+Nhỏ hơn, chưa làm:
+
+- [ ] Lịch khai tay sắp hết: Bank Indonesia đến 16/12/2026, Banxico 17/12/2026, RBI 5/2/2027; ngày nghỉ Việt Nam chưa có 2028. Hết danh sách thì mục đó lặng lẽ biến khỏi lịch (không lỗi, không ngày sai). Nên có một dòng kiểm tra báo khi danh sách còn dưới N ngày.
+- [ ] Cảnh báo Telegram (chưa bật): chênh lệch SJC so với hôm qua dùng giá vàng thế giới còn chạy tới hết ngày New York, nên biến động giữa nửa đêm và trưa Hà Nội bị bỏ sót hoặc báo ngược; khoá sự cố đám mây là hash của tiêu đề và vùng, đổi vùng là báo lại. Lãi suất NHNN dùng cho trần biên độ chưa có giới hạn độ cũ.
+- [ ] Yahoo giữ nến Chủ nhật "ma" cho `GC=F`, `BZ=F`, `DX-Y.NYB`, `USDVND=X` (ví dụ vàng 22/11 = 3610,7 giữa 3515,4 và 3651,4); chúng thành mốc tính 1 tuần vào Chủ nhật và được đếm là phiên của thước đo DXY.
+- [ ] `changes`: trạng thái "unknown" ghi đè trạng thái đã biết, nên trung tính → unknown → né rủi ro không được ghi. `oecd:CLI:EA20` không có dữ liệu và không có nguồn thay, ô đó luôn trống.
+- [ ] Nguồn chạy được một phần vẫn báo ok (`fred`, `imf`, `oecd`, `bis`, `pkgtrends`): một series lỗi mọi lần chạy chỉ hiện ở log. 7/26 lần chạy `fred` ok trong tuần thiếu 5–8 series (tạm thời). Hướng: ghi chú "thiếu N" vào `source_status.error` trong khi vẫn ok.
+- [ ] Danh sách rỗng thay danh sách cũ mà không báo lỗi ở `hackernews`, `who`, `launches`, `wikipedia`, `kalshi`, `polymarket` và `replaceEvents` của `usgs`, `eonet`, `gdacs`. Chưa xảy ra trong 7 ngày.
+- [ ] `scripts/apply-backfill.mjs`: không biết worker đang chạy dở nguồn nào (lần chạy thành công sau đó sẽ ghi đè bản tay); file undo chỉ ghi ở lần áp đầu; undo bản tin dựa vào `payload.model` mà bước kiểm tra không bắt buộc; `checkedWeek`, `watch[]`, `sources[]` chưa được kiểm.
+- [ ] Sự kiện GDACS kéo dài (hạn hán bắt đầu từ nhiều tháng trước) không lên bản đồ: `ts` là ngày bắt đầu, bản đồ chỉ lấy 14 ngày.
+- [ ] Yahoo: quote `KC=F` (cà phê) cũ 115 giờ trong khi lịch sử ngày có 27/11; `INR=X` thiếu quote 158 lần từ 17/11.
+- [ ] `gpr` (bản ngày) chưa có kiểm tra độ trễ như `gprc`, `cot`, `mospi`; số mới nhất 23/11.
+- [ ] Giao diện tối: hai bản đồ tải nền sáng trước rồi mới đổi sang nền tối (`lib/use-theme.ts` trả "light" lúc hydrate).
+- [ ] `getRegime` tính lại z-score 10 năm ở mọi lần tải của cả 5 trang (20 ms); `getThemes` 25 ms. Có thể để worker ghi sẵn vào `kv`.
+- [ ] Chuỗi còn viết thẳng trong component: `" tỷ $"`/`"B"` ở `TileDetail.tsx`, ngày dạng `2026-11-22` ở ghi chú bảng model AI (`TechPanels.tsx`); nhãn Kalshi "Above 4.00%" chưa dịch.
+
+Dữ liệu trong DB hiện tại (không tự sửa):
+
+- `source_status` của `brief` và `technote` đang ghi lỗi 503 từ lần chạy dở lúc backfill ngày 30/11, nên panel báo "Lỗi nguồn" cạnh nội dung backfill. `brief` tự hết khi lần chạy sau thành công; `technote` chỉ chạy lại vào tuần sau.
+- Bảng `changes` còn một dòng sai lúc 14:01 ngày 30/11 (`us10y:day:-`, lợi suất 10 năm "giảm 485 bp") sinh ra khi Yahoo trả giá 0. Xoá bằng `DELETE FROM changes WHERE kind = 'move' AND key = 'us10y:day:-' AND at BETWEEN 1796022000000 AND 1796022120000;` nếu không muốn thấy nó trong dải "Có gì mới".
+
 ## Review sản phẩm (2026-11-10)
 
 Đọc cả 5 trang trên dữ liệu thật ngày 2026-11-10, dưới góc nhìn đầu tư, vĩ mô và địa chính trị. Dữ liệu đã đủ rộng (60 nguồn). Chỗ hở là phần tổng hợp: dashboard có đủ mảnh ghép nhưng chưa nói ra câu chuyện chính, đúng vấn đề số 2 mà BRD 01 §1 đặt ra. Ngày hôm đó câu chuyện lớn nhất là cú sốc năng lượng vùng Vịnh: Brent +48% từ đầu năm nhưng −13% trong tuần, khí TTF +192%, CPI năng lượng Mỹ +20,4%, Fed được định giá tăng 45 bp, lợi suất thực 10 năm 2,63%. Bản tin AI, nhận định vĩ mô tuần và "Điểm đáng chú ý" đều không nhắc tới.

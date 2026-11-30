@@ -11,6 +11,26 @@ export interface FetchOpts {
   browserUA?: boolean;
 }
 
+/**
+ * An error's message followed by what caused it. Node's fetch reports every network failure as "fetch failed"
+ * and keeps the reason (ENOTFOUND, ECONNRESET, a connect timeout…) in `cause`, which the status table never saw.
+ */
+export function errorText(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  const parts = [err.message];
+  let cause: unknown = err.cause;
+  for (let depth = 0; cause && depth < 3; depth++) {
+    const c = cause as { code?: unknown; message?: unknown; cause?: unknown };
+    const msg = typeof c.message === "string" ? c.message : "";
+    const code = typeof c.code === "string" ? c.code : "";
+    // An AggregateError (connection refused on every address) has a code and no message.
+    const text = code && !msg.includes(code) ? (msg ? `${code}: ${msg}` : code) : msg;
+    if (text && !parts.includes(text)) parts.push(text);
+    cause = c.cause;
+  }
+  return parts.join(": ");
+}
+
 async function request(url: string, opts: FetchOpts = {}): Promise<Response> {
   const headers: Record<string, string> = {
     "User-Agent": opts.browserUA
@@ -20,6 +40,7 @@ async function request(url: string, opts: FetchOpts = {}): Promise<Response> {
     ...opts.headers,
   };
   let lastErr: unknown;
+  let httpErr = false;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const res = await fetch(url, {
@@ -30,17 +51,21 @@ async function request(url: string, opts: FetchOpts = {}): Promise<Response> {
       });
       if (res.status >= 500 || res.status === 429) {
         lastErr = new Error(`HTTP ${res.status} for ${url}`);
+        httpErr = true;
         await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
         continue;
       }
       if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
       return res;
     } catch (err) {
-      lastErr = err;
       if (err instanceof Error && err.message.startsWith("HTTP 4")) throw err;
+      lastErr = err;
+      httpErr = false;
     }
   }
-  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+  if (httpErr) throw lastErr;
+  // Never got an answer: say why and from which host (the host only: some URLs carry a key).
+  throw new Error(`${errorText(lastErr)} (${new URL(url).host})`);
 }
 
 export async function fetchText(url: string, opts?: FetchOpts): Promise<string> {

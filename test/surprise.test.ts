@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { openDb } from "@/lib/db";
 import { upsertSeries } from "@/lib/sources/store";
-import { checkClaimsDays, parseFigure, pickReleases, releaseTs, type CalRow } from "@/lib/sources/surprise";
+import { checkClaimsDays, claimsOnSchedule, dropMisfiled, misfiledDays, parseFigure, pickReleases, releaseTs, type CalRow } from "@/lib/sources/surprise";
 import { releaseWeight, scoreReleases, surpriseIndex, surpriseView, typicalSurprise } from "@/lib/data/surprise";
 import { SURPRISE_DEFS, SURPRISE_MIN_RELEASES, surpriseId, type SurpriseDef } from "@/config/surprise";
 
@@ -88,8 +88,62 @@ test("checkClaimsDays: jobless claims mostly on Thursdays, else the date offset 
   checkClaimsDays(days("2026-11-25", "2026-11-19")); // Wednesday before Thanksgiving, and a Thursday
   checkClaimsDays(days("2025-11-18", "2025-11-20", "2025-11-26", "2025-12-04")); // the post-shutdown backlog on a Tuesday
   checkClaimsDays(new Map([["2026-11-06", [row("Nonfarm Payrolls", "165K", "65K")]]]));
-  assert.throws(() => checkClaimsDays(days("2026-11-06", "2026-10-30")), /0 of 2 on a Thursday: the \?date= offset has changed/);
+  assert.throws(() => checkClaimsDays(days("2026-11-06", "2026-10-30")), /0 of 2 on the usual day: the \?date= offset has changed/);
   assert.throws(() => checkClaimsDays(days("2026-11-04")), /offset has changed/);
+  // The Wednesday before Thanksgiving alone, as the ten days read from 30 November 2026 had it.
+  checkClaimsDays(days("2026-11-25"));
+  // With the offset moved, Thanksgiving week's claims would sit on the Tuesday.
+  assert.throws(() => checkClaimsDays(days("2026-11-24")), /offset has changed/);
+});
+
+test("claimsOnSchedule: Thursday, or Wednesday when Thursday is a federal holiday", () => {
+  // Every Wednesday in the stored history that was a holiday week.
+  for (const d of ["2023-11-22", "2024-07-03", "2024-11-27", "2025-06-18", "2025-11-26", "2025-12-24", "2025-12-31", "2026-11-25"]) assert.ok(claimsOnSchedule(d), d);
+  assert.ok(claimsOnSchedule("2026-11-19"));
+  // An ordinary Wednesday, the Wednesday of Veterans Day 2026 (the Thursday is a working day), a Friday.
+  for (const d of ["2026-11-04", "2026-11-11", "2026-11-27"]) assert.ok(!claimsOnSchedule(d), d);
+});
+
+test("misfiledDays: a day answered with the next day's releases is left out", () => {
+  const thu = [row("Initial Jobless Claims", "203K", "198K", "205K"), row("Fed Goolsbee Speaks", "&nbsp;", " ", " ", "12:30")];
+  const fri = [row("Michigan Consumer Sentiment", "51.5", "50.3", "50.3", "10:00")];
+  // Thursday 19 November 2026 came back as Friday's list; Wednesday has nothing with a figure.
+  const days = new Map([
+    ["2026-11-20", fri],
+    ["2026-11-19", fri],
+    ["2026-11-18", [row("Fed Barr Speaks", "&nbsp;", " ", " ", "14:15")]],
+  ]);
+  assert.deepEqual(misfiledDays(days), ["2026-11-19"]);
+  assert.deepEqual(misfiledDays(new Map([["2026-11-20", fri], ["2026-11-19", thu]])), []);
+  // The next day was not read: nothing to compare with.
+  assert.deepEqual(misfiledDays(new Map([["2026-11-19", fri]])), []);
+  // Two days with speeches only are alike but store nothing.
+  const talk = [row("Fed Barr Speaks", "&nbsp;", " ", " ", "14:15")];
+  assert.deepEqual(misfiledDays(new Map([["2026-11-18", talk], ["2026-11-17", talk]])), []);
+});
+
+test("dropMisfiled: a release stored a day early as well as on its day loses the early copy", () => {
+  const db = openDb(":memory:");
+  const put = (key: string, kind: "actual" | "cons", day: string, value: number) => upsertSeries(db, surpriseId(key, kind), "surprise", [{ ts: releaseTs(day, "08:30"), value }]);
+  // Claims of Thursday 12 November 2026, also filed on the 11th; the week before is a different print.
+  for (const day of ["2026-11-11", "2026-11-12"]) {
+    put("claims", "actual", day, 200_000);
+    put("claims", "cons", day, 199_000);
+  }
+  put("claims", "actual", "2026-11-05", 200_000);
+  put("claims", "cons", "2026-11-05", 199_000);
+  // Same actual a day apart but another consensus: not a copy.
+  put("contclaims", "actual", "2026-11-11", 1_697_000);
+  put("contclaims", "cons", "2026-11-11", 1_690_000);
+  put("contclaims", "actual", "2026-11-12", 1_697_000);
+  put("contclaims", "cons", "2026-11-12", 1_700_000);
+  assert.equal(dropMisfiled(db), 2);
+  const days = (id: string) => (db.prepare("SELECT ts FROM observations WHERE series_id = ? ORDER BY ts").all(id) as { ts: number }[]).map((r) => new Date(r.ts).toISOString().slice(0, 10));
+  assert.deepEqual(days(surpriseId("claims", "actual")), ["2026-11-05", "2026-11-12"]);
+  assert.deepEqual(days(surpriseId("claims", "cons")), ["2026-11-05", "2026-11-12"]);
+  assert.deepEqual(days(surpriseId("contclaims", "actual")), ["2026-11-11", "2026-11-12"]);
+  assert.equal(dropMisfiled(db), 0);
+  db.close();
 });
 
 test("typicalSurprise: root mean square of the misses, once there are enough", () => {

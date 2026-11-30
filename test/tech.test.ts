@@ -4,7 +4,7 @@ import { openDb } from "@/lib/db";
 import { CRYPTO_OUTLETS, TECH_OUTLETS } from "@/config/feeds";
 import { TECH_STOCKS } from "@/config/tech";
 import { recentHeadlines } from "@/lib/ai/brief";
-import { awsStatus, decodeUtf16, gcpStatus, statuspageStatus, worstImpact } from "@/lib/sources/cloudstatus";
+import { awsStatus, decodeUtf16, gcpStatus, statuspageStatus, unresolved, worstImpact } from "@/lib/sources/cloudstatus";
 import { pickNewModels } from "@/lib/sources/openrouter";
 import { topPapers, trendingModels } from "@/lib/sources/huggingface";
 import { recentKev } from "@/lib/sources/kev";
@@ -27,6 +27,13 @@ test("statuspageStatus: an open incident outranks a page that still says operati
   assert.equal(statuspageStatus({ indicator: "none", description: "" }, [], "x").level, "none");
   assert.equal(statuspageStatus({ indicator: "weird", description: "" }, [], "x").level, "unknown", "an unknown indicator is not read as operational");
   assert.equal(worstImpact([]), "none");
+});
+
+test("unresolved: the open incidents of a list that keeps closed ones (OpenAI's page has no unresolved.json)", () => {
+  const inc = (id: string, status: string, resolved_at?: string) => ({ id, name: id, status, impact: "minor", created_at: "2026-11-25T16:27:02Z", resolved_at });
+  const open = unresolved([inc("a", "resolved", "2026-11-26T14:07:54Z"), inc("b", "investigating"), inc("c", "postmortem"), inc("d", "monitoring")]);
+  assert.deepEqual(open.map((i) => i.id), ["b", "d"]);
+  assert.equal(statuspageStatus({ indicator: "none", description: "All Systems Operational" }, open, "https://status.openai.com").level, "minor");
 });
 
 test("AWS feed: UTF-16 big-endian with a BOM, resolved events dropped, worst first", () => {

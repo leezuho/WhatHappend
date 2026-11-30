@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { openDb } from "@/lib/db";
-import { callsLeft, callsToday, dailyLimit, isDailyQuotaError, isExhausted, markExhausted, quotaDay, recordCall } from "@/lib/ai/budget";
+import { z } from "zod";
+import { callsLeft, callsToday, dailyLimit, isDailyQuotaError, isExhausted, markExhausted, quotaDay, recordCall, refundCall } from "@/lib/ai/budget";
 import type { AiConfig } from "@/lib/ai/config";
+import { generateJson, isOverloaded, wasUnsent, type JsonAdapter, type JsonResult } from "@/lib/ai/provider";
 import { cellText, changesSince, isoWeek } from "@/lib/ai/macronote";
 import type { StoredMacroNote } from "@/lib/ai/macronote-shared";
 import { mapBin } from "@/lib/signals/macro";
@@ -51,6 +53,65 @@ test("budget: calls are counted per model and quota day; a daily-quota error clo
     if (before !== undefined) process.env.AI_DAILY_LIMIT_BRIEF = before;
     db.close();
   }
+});
+
+test("generateJson: every request is counted, an overload is retried once, a request that never left is taken back", async () => {
+  const db = openDb(":memory:");
+  const vars = ["AI_API_KEY", "AI_PROVIDER", "AI_MODEL_BRIEF", "AI_MODEL_FAST", "AI_DAILY_LIMIT_BRIEF", "GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY"];
+  const keep = vars.map((k) => [k, process.env[k]] as const);
+  for (const k of vars) delete process.env[k];
+  process.env.AI_API_KEY = "test-key";
+  try {
+    const model = "gemini-flash-latest";
+    const ok: JsonResult<{ a: number }> = { data: { a: 1 }, model, stopReason: "STOP", usage: null };
+    const req = { tier: "brief" as const, system: "s", user: "u", schema: z.object({ a: z.number() }), db };
+    const busy = Object.assign(new Error("high demand"), { status: 503 });
+    // Answers in turn; an Error is thrown.
+    const adapter = (...answers: (JsonResult<{ a: number }> | Error)[]): JsonAdapter => {
+      let n = 0;
+      return (async () => {
+        const a = answers[Math.min(n++, answers.length - 1)];
+        if (a instanceof Error) throw a;
+        return a;
+      }) as JsonAdapter;
+    };
+
+    assert.deepEqual((await generateJson(req, { adapter: adapter(busy, ok), pauseMs: 0 })).data, { a: 1 });
+    assert.equal(callsToday(db, model), 2, "the 503 and the retry both count");
+
+    await assert.rejects(generateJson(req, { adapter: adapter(busy), pauseMs: 0 }), /high demand/);
+    assert.equal(callsToday(db, model), 4, "two requests, then the error goes to the scheduler");
+
+    await assert.rejects(generateJson(req, { adapter: adapter(new TypeError("fetch failed")), pauseMs: 0 }), /fetch failed/);
+    assert.equal(callsToday(db, model), 4, "offline: nothing reached the provider");
+
+    const bad = Object.assign(new Error("invalid argument"), { status: 400 });
+    await assert.rejects(generateJson(req, { adapter: adapter(bad), pauseMs: 0 }), /invalid argument/);
+    assert.equal(callsToday(db, model), 5, "refused by the provider: counted, not retried");
+
+    // One call left: the overload is not retried into an empty budget, and its own error is the one reported.
+    for (let i = 0; i < 14; i++) recordCall(db, model);
+    await assert.rejects(generateJson(req, { adapter: adapter(busy, ok), pauseMs: 0 }), /high demand/);
+    assert.equal(callsToday(db, model), 20);
+    await assert.rejects(generateJson(req, { adapter: adapter(ok) }), /daily AI budget for gemini-flash-latest is spent/);
+
+    refundCall(db, "never-called");
+    assert.equal(callsToday(db, "never-called"), 0, "a refund never goes below zero");
+  } finally {
+    for (const [k, v] of keep) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    db.close();
+  }
+});
+
+test("wasUnsent, isOverloaded: what a provider error says about the request", () => {
+  assert.ok(wasUnsent(new TypeError("fetch failed"), 250));
+  assert.ok(!wasUnsent(new TypeError("fetch failed"), 60 * 60_000), "died an hour in (the laptop slept): the provider may have counted it");
+  assert.ok(!wasUnsent({ status: 503, message: "high demand" }, 250));
+  assert.ok(isOverloaded({ status: 503 }) && isOverloaded({ status: 529 }));
+  assert.ok(!isOverloaded({ status: 429 }) && !isOverloaded(new TypeError("fetch failed")));
 });
 
 test("isDailyQuotaError: a per-day 429 yes, a per-minute burst or another error no", () => {

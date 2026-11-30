@@ -153,8 +153,10 @@ export function findNotables(db: DatabaseSync, now = Date.now()): Notable[] {
     let range: Notable["range"] = null;
     const year = hist.filter((p) => p.ts >= now - 365 * DAY);
     if (year.length >= MIN_RANGE_POINTS) {
-      // Compare against earlier points only, so today's own close does not count.
-      const before = year.filter((p) => p.ts < data.ts - DAY / 2).map((p) => p.value);
+      // Compare against earlier days only, so today's own close does not count. By UTC day: "12 hours before the
+      // quote" let today's bar (stamped 00:00 UTC) through for anything quoted after noon UTC, and a new high after
+      // the US close then depended on how the bar and the quote happened to round.
+      const before = year.filter((p) => p.ts < Math.floor(data.ts / DAY) * DAY).map((p) => p.value);
       const hi = Math.max(...before);
       const lo = Math.min(...before);
       if (data.value > hi) reasons.push({ kind: "high" });

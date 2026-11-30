@@ -10,7 +10,7 @@ import type { P2pQuote, PerpRow } from "@/lib/sources/binance";
 import type { CalendarData } from "@/lib/sources/calendar";
 import { US_RELEASES } from "@/config/calendar";
 import { getDict, pick, type Locale } from "@/lib/i18n";
-import { SERIES, type SeriesDef, type SeriesKey } from "@/config/series";
+import { SERIES, isSeriesKey, type SeriesDef, type SeriesKey } from "@/config/series";
 import { COUNTRIES, policyRateId } from "@/config/countries";
 import { FOMC_MEETINGS } from "@/config/fomc";
 import { ELECTIONS, electionTs } from "@/config/elections";
@@ -104,9 +104,13 @@ const HAZARD_TYPES = new Set(["cyclone", "flood", "drought", "volcano", "wildfir
 
 export async function getMapEvents(lang: Locale): Promise<MapEvent[]> {
   await connection();
-  const rows = getDb()
-    .prepare("SELECT id, type, title, title_vi, lat, lng, severity, level, url, ts FROM events WHERE ts >= ? ORDER BY ts DESC LIMIT 600")
-    .all(Date.now() - 14 * 24 * 3600_000) as unknown as {
+  // Two reads: GDELT's news hotspots alone outnumber any shared limit (674 within a day on 2026-11-30), and under
+  // one LIMIT 600 by time they pushed out every wildfire and 68 of 93 quakes, an M6.7 two days old among them.
+  const read = getDb().prepare(
+    "SELECT id, type, title, title_vi, lat, lng, severity, level, url, ts FROM events WHERE ts >= ? AND (source = 'gdelt') = ? ORDER BY ts DESC LIMIT ?",
+  );
+  const since = Date.now() - 14 * 24 * 3600_000;
+  const rows = [...read.all(since, 0, 600), ...read.all(since, 1, 500)].sort((a, b) => Number(b.ts) - Number(a.ts)) as unknown as {
     id: string;
     type: string;
     title: string;
@@ -163,23 +167,44 @@ interface ArticleRow {
   title_key: string;
 }
 
-/** Last 3 days of articles matching `where`, newest first, one per story. */
-function readNews(lang: Locale, where: string, params: (string | number)[], limit: number): NewsItem[] {
+/** The newest `articles` articles of the last 3 days matching `where`, one per story, newest first. */
+function readStories(lang: Locale, where: string, params: (string | number)[], articles: number): NewsItem[] {
   const rows = getDb()
     .prepare(
       `SELECT id, url, source, title, title_en, title_vi, lang, region, topic, image, published_at, title_key
        FROM articles WHERE published_at >= ? AND (${where}) ORDER BY published_at DESC LIMIT ?`,
     )
-    .all(Date.now() - 3 * 24 * 3600_000, ...params, limit * 4) as unknown as ArticleRow[];
-  return clusterStories(collapseStories(rows, lang), lang).slice(0, limit);
+    .all(Date.now() - 3 * 24 * 3600_000, ...params, articles) as unknown as ArticleRow[];
+  return clusterStories(collapseStories(rows, lang), lang);
+}
+
+/** The newest `limit` stories, folded from four times as many articles. */
+function readNews(lang: Locale, where: string, params: (string | number)[], limit: number): NewsItem[] {
+  return readStories(lang, where, params, limit * 4).slice(0, limit);
 }
 
 const marks = (names: string[]) => names.map(() => "?").join(",");
 
+/**
+ * World stories from the newest 600 articles, read and folded once per request: the folding is the most expensive
+ * read of the overview (about 50 ms) and both tabs of the news panel used to run it.
+ */
+const worldStories = cache(async (lang: Locale): Promise<NewsItem[]> => {
+  await connection();
+  return readStories(lang, `source NOT IN (${marks(DESK_OUTLETS)})`, DESK_OUTLETS, 600);
+});
+
 /** World news: everything except the desk outlets (crypto, tech), which have their own pages. */
 export async function getNews(lang: Locale, limit = 120): Promise<NewsItem[]> {
-  await connection();
-  return readNews(lang, `source NOT IN (${marks(DESK_OUTLETS)})`, DESK_OUTLETS, limit);
+  return (await worldStories(lang)).slice(0, limit);
+}
+
+/**
+ * The same stories without the list's cut, for ranking by coverage over a day. The 120 the list shows reached back
+ * 14 hours on 2026-11-30 (173 stories in 24), so "most covered in the last 24 hours" never saw the day's first ten.
+ */
+export async function getNewsDay(lang: Locale): Promise<NewsItem[]> {
+  return worldStories(lang);
 }
 
 /** Crypto outlets plus crypto stories the AI found in general outlets. */
@@ -646,7 +671,7 @@ export async function getCalendar(lang: Locale, days = 21, kinds: CalendarEntry[
     ...FOMC_MEETINGS.map((m) => ({
       kind: "fomc" as const,
       ts: Date.parse(`${m.end}T18:00:00Z`), // decision at 2pm New York on the last day
-      title: t.fomcTitle.replace("{days}", `${m.start.slice(8)}–${m.end.slice(8)}`),
+      title: t.fomcTitle.replace("{days}", `${Number(m.start.slice(8))}–${Number(m.end.slice(8))}`),
       detail: m.sep ? t.fomcSep : null,
       allDay: true,
     })),
@@ -819,7 +844,7 @@ export const getCrypto = cache(async (lang: Locale): Promise<CryptoData> => {
 
 export async function getWatchlist(): Promise<SeriesKey[]> {
   await connection();
-  return getWatchlistKeys(getDb()).filter((k): k is SeriesKey => k in SERIES);
+  return getWatchlistKeys(getDb()).filter(isSeriesKey);
 }
 
 /** Request time for "x minutes ago" labels; per request, never prerendered. */

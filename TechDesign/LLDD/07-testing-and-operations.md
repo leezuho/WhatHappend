@@ -140,7 +140,8 @@ Muốn buộc một nguồn chạy lại ngay khi worker đang chạy: `DELETE F
 |---|---|---|
 | Panel "Dữ liệu cũ" nhưng không lỗi | Worker không chạy, hoặc chạy code cũ (nguồn mới chưa được lên lịch) | Dải cảnh báo dưới TopBar nêu nguyên nhân. Chạy hoặc khởi động lại `npm run worker`; khi phát triển dùng `npm run dev:all` để worker tự nạp lại |
 | Panel "Lỗi nguồn" với `Unexpected response shape` | API đổi định dạng | Chạy `npm run fetch -- <id>` để xem lỗi, cập nhật zod schema và mapping trong `lib/sources/<id>.ts` |
-| `HTTP 403` / `HTTP 401` | Thiếu hoặc sai key, hoặc bị chặn UA | Kiểm tra `.env.local`; thử `browserUA: true` cho host đó |
+| `HTTP 403` / `HTTP 401` | Thiếu hoặc sai key, hoặc bị chặn UA | Kiểm tra `.env.local`; thử `browserUA: true` cho host đó (feed RSS: thử cả `plainUA: true`) |
+| `fetch failed: …` hoặc `… aborted due to timeout (<host>)` | Không nhận được trả lời: phần sau dấu hai chấm là lý do (`ENOTFOUND` = mất mạng/DNS, `ECONNRESET` = bị chặn đường truyền, `UND_ERR_CONNECT_TIMEOUT` = không kết nối được) | Mất mạng thì tự hết: worker thử lại sau 1, 2, 4… phút. `ECONNRESET` kéo dài với một host là bị chặn mạng |
 | `HTTP 429` lặp lại | Gọi quá nhiều | Tăng `intervalMs` trong `config/sources.ts` |
 | `database is locked` | Transaction dài, hoặc `npm run fetch` chạy song song với worker | Giữ transaction ngắn; `busy_timeout` là 5 giây. Worker không chết vì lỗi này, lần chạy đó được ghi log `FAIL` |
 | Worker in `another worker is already running … exiting` | Đã có worker khác chạy trên cùng DB (ví dụ một terminal khác, hoặc `dev:all` cũ) | Dừng worker kia. Worker chết đột ngột thì khóa tự hết hạn sau 60 giây (cùng máy: giành lại ngay khi pid không còn) |
@@ -151,7 +152,7 @@ Muốn buộc một nguồn chạy lại ngay khi worker đang chạy: `DELETE F
 | ESLint báo hàng nghìn cảnh báo trong `public/vendor` | Quét nhầm file worker đã chép | `public/vendor/**` phải nằm trong `globalIgnores` của `eslint.config.mjs` |
 | Nút "Viết lại" Brief không có tác dụng | Worker không chạy, AI chưa cấu hình, lần chạy trước lỗi chưa quá 30 phút, hoặc brief gần nhất chưa cũ 10 phút | Route chỉ ghi cờ `kv['brief:force']`. Worker phải chạy và in `AI: <provider>`. Xem `source_status` của `brief` |
 | Brief lỗi `429 … limit: 0` (Gemini) | Model không có hạn mức ở gói miễn phí (ví dụ Pro) | Dùng model Flash (`AI_MODEL_BRIEF=gemini-flash-latest`, mặc định) hoặc nâng lên gói trả phí |
-| Brief hoặc dịch lỗi `429` sau khi đã chạy nhiều lần | Hết hạn mức theo phút hoặc ngày | Chờ; worker tự thử lại sau `max(1 phút, interval/4)` (brief: sau 30 phút) |
+| Brief hoặc dịch lỗi `429` sau khi đã chạy nhiều lần | Hết hạn mức theo phút hoặc ngày | Chờ; worker tự thử lại sau `max(1 phút, interval/4)` (brief: sau 30 phút). Hết hạn mức ngày thì model bị khoá tới nửa đêm giờ Thái Bình Dương (15:00 giờ Việt Nam mùa đông) |
 | Lỗi `503 … high demand` | Provider quá tải tạm thời | SDK Gemini tự thử lại 4 lần (5 → 60 giây); nếu vẫn lỗi, bộ lập lịch sẽ thử lại sau |
 | Nguồn `telegram` lỗi `Telegram HTTP 401: Unauthorized` / `400: Bad Request: chat not found` | Token sai, hoặc `TELEGRAM_CHAT_ID` sai hay chưa nhắn bot lần nào | Kiểm tra lại theo `.env.example`, khởi động lại worker, chạy `npm run fetch -- telegram` |
 | Worker in `AI: off` hoặc `skip translate: AI_PROVIDER must be …` | Sai `AI_PROVIDER` hoặc thiếu key | Sửa `.env.local` theo lý do trong log, rồi khởi động lại worker và web |

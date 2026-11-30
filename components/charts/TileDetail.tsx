@@ -34,6 +34,12 @@ export function TileDetail({ seriesKey, name, explain, note, sources, unit, digi
   const [days, setDays] = useState("730");
   const [points, setPoints] = useState<{ ts: number; value: number }[] | null>(null);
   const [pinned, setPinned] = useState(watched);
+  // The same series can sit in two panels: when the other copy pins or unpins it, follow the server.
+  const [seen, setSeen] = useState(watched);
+  if (seen !== watched) {
+    setSeen(watched);
+    setPinned(watched);
+  }
 
   useEffect(() => {
     if (!open) return;

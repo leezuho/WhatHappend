@@ -51,6 +51,12 @@ export function recordCall(db: DatabaseSync, model: string, now = Date.now()): v
   db.prepare("DELETE FROM kv WHERE key LIKE 'ai:calls:%' AND updated_at < ?").run(now - 7 * 24 * 3600_000);
 }
 
+/** Take back a call that never reached the provider (see generateJson). */
+export function refundCall(db: DatabaseSync, model: string, now = Date.now()): void {
+  const n = callsToday(db, model, now);
+  if (n > 0) kvSet(db, callsKey(model, quotaDay(now)), String(n - 1), now);
+}
+
 /** After a daily-quota 429: no more calls to this model until the quota day changes. */
 export function markExhausted(db: DatabaseSync, model: string, now = Date.now()): void {
   kvSet(db, exhaustedKey(model), quotaDay(now), now);

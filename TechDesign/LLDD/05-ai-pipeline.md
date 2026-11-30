@@ -52,7 +52,7 @@ generateJson({ tier: "brief" | "fast", system, user, schema, maxTokens?, db? })
 - Gọi `models.generateContent` với `systemInstruction`, `responseMimeType: "application/json"`, và `responseJsonSchema = z.toJSONSchema(schema)` đã bỏ khóa `$schema` (Gemini không nhận khóa này).
 - `thinkingConfig.thinkingLevel`: `MEDIUM` cho `brief`, `LOW` cho `fast`. Nếu model báo 400 có nhắc tới "thinking" (dòng 2.x dùng `thinkingBudget`, không dùng level) thì gọi lại một lần, bỏ `thinkingConfig`.
 - `maxOutputTokens` mặc định 32 768, vì token suy nghĩ của Gemini cũng tính vào giới hạn này.
-- SDK tự thử lại tối đa 4 lần với lỗi **500/502/503/504**, giãn dần 5 → 60 giây (`httpOptions.retryOptions`). **Không** thử lại 429: với key miễn phí, 429 thường là hết hạn mức trong ngày, nên để bộ lập lịch xử lý.
+- SDK không tự thử lại (`retryOptions.attempts = 1`) và mỗi request có timeout 8 phút (`httpOptions.timeout`; lần chạy tốt dài nhất từng ghi là 5 phút). Việc thử lại nằm ở `generateJson` (§4.1) để lần nào cũng được đếm vào hạn mức. Trước 2026-11-30 SDK tự thử lại 4 lần với 500/502/503/504 và không có timeout: một request gặp lúc máy ngủ giữ nguồn của nó hàng giờ.
 - `model` lấy từ `modelVersion` (tên thật mà alias trỏ tới, ví dụ `gemini-3.8-flash`). `usage.output` gồm cả token suy nghĩ.
 
 **Anthropic** (`providers/anthropic.ts`, `@anthropic-ai/sdk` 1.3):
@@ -288,7 +288,7 @@ Không phải viết, mà là chỉ chỗ: model đọc báo cáo tình hình ki
 
 Ngày 2026-11-09, `gemini-flash-latest` trỏ tới `gemini-3.8-flash` với hạn mức gói miễn phí **20 lần gọi mỗi ngày**. Bản tin hôm đó không viết được (429 `generate_content_free_tier_requests, limit: 20`) vì `insights` (cùng model, có thể chạy mỗi 30 phút) đã dùng hết lượt.
 
-- Mỗi lần gọi qua `generateJson({ …, db })` cộng một vào `kv` khoá `ai:calls:<ngày>:<model>`. Ngày tính theo giờ Thái Bình Dương (`quotaDay`), vì Google reset hạn mức lúc nửa đêm giờ đó. Bộ đếm cũ quá 7 ngày bị xoá.
+- Mỗi request gửi qua `generateJson({ …, db })` cộng một vào `kv` khoá `ai:calls:<ngày>:<model>`, kể cả lần thử lại. Gặp 500/502/503/504/529 (`isOverloaded`) thì chờ 30 giây và thử lại đúng một lần, nếu còn lượt; lỗi khác để bộ lập lịch xử lý. Request lỗi trong vòng 10 giây mà không có mã HTTP (`wasUnsent`: mất mạng, DNS, bị từ chối kết nối) chưa tới provider nên được trả lại lượt (`refundCall`). Trước 2026-11-30 một lần gọi chỉ đếm 1 dù SDK gửi tới 4 request: tuần model `brief` quá tải, Google báo hết 20 lượt/ngày khi bộ đếm mới ghi 11 (28/11) và 17 (29/11); ngày 27/11 bộ đếm chạm 20 trong khi 24 lần chạy của các nguồn AI lỗi `fetch failed` (máy mất mạng hoặc ngủ; có lần lỗi chỉ sau 200–300 ms). Từ 23/11 đến 29/11 không có bản tin nào được viết. Ngày tính theo giờ Thái Bình Dương (`quotaDay`), vì Google reset hạn mức lúc nửa đêm giờ đó. Bộ đếm cũ quá 7 ngày bị xoá.
 - Gặp 429 có "per day" (`isDailyQuotaError`) thì ghi `ai:exhausted:<model>` = ngày đó: model bị khoá đến khi sang ngày mới, các nguồn không gọi thử vô ích nữa.
 - `callsLeft(db, config, tier)` = hạn mức (`dailyLimit`) − số lần đã gọi, bằng 0 khi bị khoá.
 - Chia 20 lượt của model `brief`: bản tin chạy khi còn lượt (`isDue` bỏ qua khi `callsLeft = 0`); nhận định vĩ mô tuần cần còn ≥ 2 lượt, nhận định công nghệ tuần ≥ 3; ghi chú chủ đề đầu ngày ≥ 2 (§3d); `insights` và các lần viết lại ghi chú chủ đề trong ngày chỉ dùng model `brief` khi còn hơn `BRIEF_RESERVE` = 6 lượt (bản tin, một lần bấm "Viết lại", hai nhận định tuần, ghi chú chủ đề đầu ngày và một lần thử lại; 5 trước 2026-11-11), còn lại dùng model `fast`.
@@ -316,6 +316,6 @@ Ngày 2026-11-09, `gemini-flash-latest` trỏ tới `gemini-3.8-flash` với h�
 - **`brief`:**
   - Lần đầu với `gemini-pro-latest` lỗi 429 `limit: 0`, nên đổi mặc định sang `gemini-flash-latest` (trỏ tới `gemini-3.8-flash`).
   - Đọc 90 tiêu đề, viết 6 ý, có chip nguồn và 3 mục "cần theo dõi". Mỗi lần mất 2–3 phút.
-  - Một lần gặp 503 "high demand", nên đã bật retry trong SDK.
+  - Một lần gặp 503 "high demand", nên đã bật retry trong SDK (từ 2026-11-30 chuyển sang thử lại một lần trong `generateJson`, xem §4.1).
 - **Luồng end-to-end đã kiểm chứng:** nút "Viết lại" → `POST /api/brief` → cờ `kv['brief:force']` → worker → brief mới hiện trên panel, chân panel ghi đúng model.
 - **Claude:** adapter qua kiểm tra kiểu nhưng chưa gọi thật.

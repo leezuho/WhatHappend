@@ -29,13 +29,20 @@ function barDay(date: Date, tz: string | undefined): number {
   return Date.UTC(y, m - 1, d);
 }
 
+/**
+ * A price Yahoo really has. Exactly 0 is a placeholder, not a price: on 30 November 2026 the 10-year yield (^TNX)
+ * was stored as 0 for a while (the change the log kept, −4.848, is the previous close to the digit), and the
+ * "What's new" strip reported a session move of −485 bp, 109 times the usual.
+ */
+const isPrice = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v !== 0;
+
 export const yahoo: Source = {
   id: "yahoo",
   ...SOURCE_META.yahoo,
   async run({ db, log }) {
     const quotes = await yf.quote(YAHOO_SYMBOLS, { return: "array" });
     const rows: QuoteRow[] = quotes.flatMap((q) =>
-      typeof q.regularMarketPrice === "number"
+      isPrice(q.regularMarketPrice)
         ? [
             {
               seriesId: `yahoo:${q.symbol}`,
@@ -71,7 +78,7 @@ export const yahoo: Source = {
       try {
         const chart = await yf.chart(symbol, { period1: new Date(Date.now() - days * DAY), interval: "1d" });
         const tz = chart.meta.exchangeTimezoneName;
-        const points = chart.quotes.flatMap((b) => (typeof b.close === "number" ? [{ ts: barDay(b.date, tz), value: b.close }] : []));
+        const points = chart.quotes.flatMap((b) => (isPrice(b.close) ? [{ ts: barDay(b.date, tz), value: b.close }] : []));
         written += upsertSeries(db, id, "yahoo", points);
       } catch (err) {
         log(`history ${symbol}: ${err instanceof Error ? err.message : err}`);

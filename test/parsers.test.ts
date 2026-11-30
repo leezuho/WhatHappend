@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deflateRawSync } from "node:zlib";
 import { z } from "zod";
-import { fetchJson, parseCsv } from "@/lib/sources/http";
+import { errorText, fetchJson, fetchText, parseCsv } from "@/lib/sources/http";
 import { unzipFirst } from "@/lib/sources/gdelt";
+import { openDb } from "@/lib/db";
+import { replaceEvents, utcTs } from "@/lib/sources/store";
 import { absoluteUrl, normalizeUrl, pickImage, titleKey } from "@/lib/sources/rss";
 import { parseTraffic } from "@/lib/sources/gtrends";
 import { spikesOnly } from "@/lib/sources/wikipedia";
@@ -127,6 +129,52 @@ test("spikesOnly: keeps jumps, drops pages read at the same level every day", ()
   // A missing day (Wikimedia skips some) is ignored; no earlier day at all is an error, not an empty list.
   assert.deepEqual(spikesOnly(today, [[], ...earlier], 4).map((a) => a.article), ["Breaking_story"]);
   assert.throws(() => spikesOnly(today, [[], []], 4));
+});
+
+test("errorText: the cause Node's fetch hides behind \"fetch failed\"", () => {
+  const reset = Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+  assert.equal(errorText(new TypeError("fetch failed", { cause: reset })), "fetch failed: read ECONNRESET");
+  const connect = Object.assign(new Error("Connect Timeout Error"), { code: "UND_ERR_CONNECT_TIMEOUT" });
+  assert.equal(errorText(new TypeError("fetch failed", { cause: connect })), "fetch failed: UND_ERR_CONNECT_TIMEOUT: Connect Timeout Error");
+  // Refused on every address: an AggregateError with a code and no message.
+  assert.equal(errorText(new TypeError("fetch failed", { cause: Object.assign(new AggregateError([], ""), { code: "ECONNREFUSED" }) })), "fetch failed: ECONNREFUSED");
+  assert.equal(errorText(new Error("HTTP 403 for https://example.test/x")), "HTTP 403 for https://example.test/x");
+  assert.equal(errorText("plain"), "plain");
+});
+
+test("fetchText: a network failure names its cause and the host, never the path; an HTTP error is kept as it is", async (t) => {
+  const dns = Object.assign(new Error("getaddrinfo ENOTFOUND example.test"), { code: "ENOTFOUND" });
+  const mock = t.mock.method(globalThis, "fetch", async () => {
+    throw new TypeError("fetch failed", { cause: dns });
+  });
+  await assert.rejects(fetchText("https://example.test/bot123:secret/send"), (err: Error) => {
+    assert.equal(err.message, "fetch failed: getaddrinfo ENOTFOUND example.test (example.test)");
+    return true;
+  });
+  assert.equal(mock.mock.callCount(), 2, "tried twice");
+  t.mock.method(globalThis, "fetch", async () => new Response("no", { status: 403 }));
+  await assert.rejects(fetchText("https://example.test/x"), /^Error: HTTP 403 for https:\/\/example\.test\/x$/);
+});
+
+test("utcTs: a timestamp without an offset is UTC, not the machine's zone", () => {
+  assert.equal(utcTs("2026-11-01T00:00:00"), Date.UTC(2026, 10, 1));
+  assert.equal(utcTs("2026-11-01T00:00:00Z"), Date.UTC(2026, 10, 1));
+  assert.equal(utcTs("2026-11-01T07:00:00+07:00"), Date.UTC(2026, 10, 1));
+  assert.equal(utcTs("2026-11-01"), Date.UTC(2026, 10, 1));
+  assert.equal(utcTs("soon"), 0);
+  assert.equal(utcTs(null), 0);
+});
+
+test("replaceEvents: a translation is kept only while the title it translates is unchanged", () => {
+  const db = openDb(":memory:");
+  const quake = (title: string) => [{ id: "usgs:1", type: "earthquake", title, lat: 1, lng: 2, ts: 1000 }, { id: "usgs:2", type: "earthquake", title: "M6.1 — Fiji", lat: 3, lng: 4, ts: 2000 }];
+  replaceEvents(db, "usgs", quake("M4.9 — 105 km ENE of Georgetown"));
+  db.prepare("UPDATE events SET title_vi = 'vi:' || title").run();
+  replaceEvents(db, "usgs", quake("M5.0 — 104 km ENE of Georgetown"));
+  const vi = (id: string) => (db.prepare("SELECT title_vi FROM events WHERE id = ?").get(id) as { title_vi: string | null }).title_vi;
+  assert.equal(vi("usgs:1"), null, "revised title: translated again");
+  assert.equal(vi("usgs:2"), "vi:M6.1 — Fiji");
+  db.close();
 });
 
 test("fetchJson: 204 No Content reaches the schema as null", async (t) => {

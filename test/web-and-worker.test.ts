@@ -11,6 +11,8 @@ import { acquireWorkerLock, refreshWorkerLock, releaseWorkerLock } from "@/worke
 import { changedSince, importGraph } from "@/worker/code-watch";
 import { workerHealth, type WorkerInfo } from "@/lib/worker-info";
 import { SOURCE_META } from "@/config/sources";
+import { getStatus, heartbeat, retryWait, runSource, withDeadline } from "@/lib/sources/runner";
+import type { Source } from "@/lib/sources/types";
 
 // ---------------------------------------------------------------- same-origin guard
 
@@ -154,6 +156,85 @@ test("workerHealth: every SOURCE_META id is registered with the worker", async (
   const { sources } = await import("@/lib/sources");
   const ids = new Set<string>(sources.map((s) => s.id));
   assert.deepEqual(Object.keys(SOURCE_META).filter((id) => !ids.has(id)), [], "a source the web expects but the worker never schedules");
+});
+
+// ---------------------------------------------------------------- retry after a failure
+
+test("retryWait: a server's error waits a quarter of the interval; no answer at all is retried from a minute, doubling", () => {
+  const db = openDb(":memory:");
+  const H = 3600_000;
+  const daily = { id: "gprc" as const, intervalMs: 24 * H };
+  const status = (error: string) => ({ source: "gprc", ok: 0, error, count: 0, last_run: 0, last_ok: null });
+  const log = db.prepare("INSERT INTO fetch_log (source, ok, count, error, duration_ms, at) VALUES ('gprc', ?, 0, NULL, 0, ?)");
+  log.run(1, 1000);
+  assert.equal(retryWait(daily, status("HTTP 403 for https://example.test/x"), db), 6 * H);
+  assert.equal(retryWait(daily, status("Unexpected response shape from example.test: rows: expected array"), db), 6 * H);
+
+  const offline = status("fetch failed: getaddrinfo ENOTFOUND example.test (example.test)");
+  log.run(0, 2000);
+  assert.equal(retryWait(daily, offline, db), 60_000, "first failure since the last good run");
+  log.run(0, 3000);
+  log.run(0, 4000);
+  assert.equal(retryWait(daily, offline, db), 4 * 60_000, "third in a row");
+  for (let i = 0; i < 20; i++) log.run(0, 5000 + i);
+  assert.equal(retryWait(daily, offline, db), 6 * H, "never past the quarter interval");
+  assert.equal(retryWait(daily, status("The operation was aborted due to timeout (example.test)"), db), 6 * H);
+  assert.equal(retryWait({ id: "yahoo", intervalMs: 3 * 60_000 }, { ...offline, source: "yahoo" }, db), 60_000, "a 3-minute source keeps its one-minute floor");
+  assert.equal(retryWait({ id: "calendar", intervalMs: H }, status("HTTP 429 for https://example.test/week.json"), db), H, "told to slow down: the full interval");
+  db.close();
+});
+
+test("withDeadline: the run's own result or error in time, an error once the deadline passes", async () => {
+  assert.equal(await withDeadline(Promise.resolve(3), 50), 3);
+  await assert.rejects(withDeadline(Promise.reject(new Error("boom")), 50), /boom/);
+  await assert.rejects(withDeadline(new Promise(() => {}), 20), /no result after 0 minutes/);
+});
+
+test("runSource: a failure is recorded, unless the machine slept during the run or a newer good result is stored", async () => {
+  const db = openDb(":memory:");
+  const source = (run: Source["run"]): Source => ({ id: "gprc", intervalMs: 1000, run });
+  const quiet = () => {};
+  const logged = () => (db.prepare("SELECT COUNT(*) AS n FROM fetch_log").get() as { n: number }).n;
+
+  assert.equal((await runSource(source(async () => 5), db, quiet)).ok, true);
+  const failed = await runSource(source(async () => { throw new Error("boom"); }), db, quiet);
+  assert.deepEqual([failed.ok, failed.skipped, getStatus(db, "gprc")!.ok, getStatus(db, "gprc")!.error, logged()], [false, undefined, 0, "boom", 2]);
+  assert.equal((await runSource(source(async () => 5), db, quiet)).ok, true);
+
+  // The last tick was ten minutes ago: the process has just thawed and no tick has seen it yet.
+  heartbeat(Date.now() - 10 * 60_000);
+  const cut = await runSource(source(async () => { throw new TypeError("fetch failed"); }), db, quiet);
+  assert.equal(cut.skipped, true);
+  assert.match(cut.error!, /^interrupted by sleep \(fetch failed\)$/);
+  assert.deepEqual([getStatus(db, "gprc")!.ok, logged()], [1, 3], "nothing recorded: the source stays as it was, and due");
+  // The next tick notices the gap; a run that began before it and fails after it was cut short as well.
+  let midRun = 0;
+  const late = await runSource(
+    source(async () => {
+      await new Promise((done) => setTimeout(done, 5));
+      midRun = heartbeat();
+      throw new TypeError("fetch failed");
+    }),
+    db,
+    quiet,
+  );
+  assert.ok(midRun >= 10 * 60_000 - 1000 && late.skipped);
+  // Awake again: failures count.
+  heartbeat();
+  assert.equal((await runSource(source(async () => { throw new Error("boom"); }), db, quiet)).skipped, undefined);
+  assert.equal(getStatus(db, "gprc")!.ok, 0);
+
+  // A good result stored by another process while this run was under way is not overwritten by its failure.
+  const overtaken = await runSource(
+    source(async () => {
+      db.prepare("UPDATE source_status SET ok = 1, error = NULL, last_ok = ? WHERE source = 'gprc'").run(Date.now() + 5);
+      throw new Error("503");
+    }),
+    db,
+    quiet,
+  );
+  assert.deepEqual([overtaken.ok, getStatus(db, "gprc")!.ok, getStatus(db, "gprc")!.error], [false, 1, null]);
+  db.close();
 });
 
 // ---------------------------------------------------------------- formatting

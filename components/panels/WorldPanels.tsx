@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { getDict, intlLocale, type Locale } from "@/lib/i18n";
+import { getDict, type Locale } from "@/lib/i18n";
 import { fmtCompact, fmtDate, fmtNumber, fmtSigned, fmtTime } from "@/lib/format";
 import { getCalendar, getEnv, getItems, requestNow, type CalendarEntry, type Item, type PolyEvent } from "@/lib/queries";
 import { Sparkline } from "@/components/charts/Sparkline";
@@ -174,7 +174,7 @@ export function PolyEvents({ events, lang }: { events: Item<PolyEvent>[]; lang: 
             <Meter p={o.prob} />
             <span className="tabular text-right">
               <span className="font-medium text-ink">{pct(o.prob)}</span>
-              {o.change24h ? <span className={clsx("ml-1", o.change24h > 0 ? "text-up" : "text-down")}>{fmtSigned(o.change24h * 100, lang, 0)}</span> : null}
+              {o.change24h && Math.round(o.change24h * 100) !== 0 ? <span className={clsx("ml-1", o.change24h > 0 ? "text-up" : "text-down")}>{fmtSigned(o.change24h * 100, lang, 0)}</span> : null}
             </span>
           </li>
         ))}
@@ -311,7 +311,7 @@ export async function EnvBody({ lang }: { lang: Locale }) {
                 <a href={o.url ?? undefined} target="_blank" rel="noreferrer" className="min-w-0 flex-1 text-ink hover:underline">
                   {o.title}
                 </a>
-                {o.ts && <span className="tabular shrink-0 text-muted">{new Intl.DateTimeFormat(intlLocale(lang), { day: "numeric", month: "short" }).format(o.ts)}</span>}
+                {o.ts && <span className="tabular shrink-0 text-muted">{fmtDate(o.ts, lang)}</span>}
               </li>
             ))}
           </ul>

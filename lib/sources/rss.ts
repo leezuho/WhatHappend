@@ -24,6 +24,7 @@ const parser: Parser<object, MediaItem> = new Parser({
 
 const MAX_AGE = 3 * 24 * 3600_000;
 const RETENTION = 14 * 24 * 3600_000;
+const PLAIN_UA = "WhatHappendDashboard/0.1";
 
 export function normalizeUrl(raw: string): string {
   try {
@@ -83,7 +84,7 @@ function stripHtml(s: string | undefined): string | null {
 }
 
 async function readFeed(feed: Feed) {
-  const xml = await fetchText(feed.url, { browserUA: feed.browserUA, timeoutMs: 15_000 });
+  const xml = await fetchText(feed.url, { browserUA: feed.browserUA, headers: feed.plainUA ? { "User-Agent": PLAIN_UA } : undefined, timeoutMs: 15_000 });
   const parsed = await parser.parseString(xml);
   const now = Date.now();
   return parsed.items.flatMap((it) => {

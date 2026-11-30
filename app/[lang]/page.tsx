@@ -17,7 +17,8 @@ import {
   WorldMarkets,
   YieldCurvePanel,
 } from "@/components/panels/MarketPanels";
-import { MapBody, NewsTabs, VietnamBody } from "@/components/panels/ContentPanels";
+import { NewsTabs, VietnamBody } from "@/components/panels/ContentPanels";
+import { MapBody } from "@/components/panels/MapBody";
 import { CalendarBody, EnvBody, PredictionBody, TrendingBody } from "@/components/panels/WorldPanels";
 import { ThemesBody } from "@/components/panels/ThemePanels";
 import { WhatsNewBody } from "@/components/panels/WhatsNew";

@@ -31,6 +31,9 @@ const REPEAT_WINDOW: Record<ChangeKind, number> = {
   release: CHANGES_KEEP_DAYS * DAY,
   kev: CHANGES_KEEP_DAYS * DAY,
 };
+/** A seven-day move stays "unusual" for days: logged once, not every day it lasts (stablecoin supply: six times in eleven days of November 2026). */
+const WEEK_MOVE_REPEAT = 5 * DAY;
+const repeatWindow = (data: ChangeData): number => (data.kind === "move" && data.horizon === "week" ? WEEK_MOVE_REPEAT : REPEAT_WINDOW[data.kind]);
 
 export type ChangeKind = "regime" | "theme" | "threshold" | "move" | "release" | "kev";
 
@@ -198,7 +201,7 @@ export function logChanges(db: DatabaseSync, changes: Change[], now: number): nu
   const ins = db.prepare("INSERT INTO changes (at, kind, key, data) VALUES (?, ?, ?, ?)");
   let n = 0;
   for (const c of changes) {
-    if (seen.get(c.data.kind, c.key, now - REPEAT_WINDOW[c.data.kind])) continue;
+    if (seen.get(c.data.kind, c.key, now - repeatWindow(c.data))) continue;
     ins.run(now, c.data.kind, c.key, JSON.stringify(c.data));
     n++;
   }

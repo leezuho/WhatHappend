@@ -5,6 +5,7 @@ import type { Locale } from "@/lib/i18n";
 import { getDict } from "@/lib/i18n";
 import { getPanelStatus } from "@/lib/queries";
 import { fmtDateTime, fmtTime } from "@/lib/format";
+import { PanelBoundary } from "./PanelBoundary";
 
 interface PanelProps {
   title: string;
@@ -22,6 +23,7 @@ interface PanelProps {
 // Static frame (title, subtitle) is part of the prerendered shell; the status
 // line and the body stream in per request behind their own Suspense.
 export function Panel({ title, subtitle, sources, lang, className, children, actions, id }: PanelProps) {
+  const t = getDict(lang).common;
   return (
     <section id={id} className={clsx("flex min-w-0 scroll-mt-32 flex-col rounded-xl border border-line bg-surface shadow-card", className)}>
       <header className="flex items-start justify-between gap-3 px-4 pt-3.5 pb-2.5">
@@ -37,7 +39,9 @@ export function Panel({ title, subtitle, sources, lang, className, children, act
         </div>
       </header>
       <div className="flex min-h-0 flex-1 flex-col px-4 pb-4">
-        <Suspense fallback={<PanelSkeleton />}>{children}</Suspense>
+        <PanelBoundary message={t.panelError} retryLabel={t.retry}>
+          <Suspense fallback={<PanelSkeleton />}>{children}</Suspense>
+        </PanelBoundary>
       </div>
     </section>
   );

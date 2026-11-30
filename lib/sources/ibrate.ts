@@ -51,9 +51,15 @@ export function parseRecap(text: string, now = Date.now()): InterbankDay | null 
   return { ts, on, w1, w2, m1, y10 };
 }
 
-/** Recap article links on the tag page, newest first. */
+/**
+ * Daily recap links on the tag page, newest first. Most are "…-kinh-te-ngay-2611-…", but a day's recap can run
+ * under another title (23 November 2026: "…-truoc-ngay-nghi-van-hoa-viet-nam-…", missed while only "-ngay-" was
+ * matched). The weekly recap ("…-tuan-tu-23-2711-…") is left out: it has no daily sentence, and its Friday close
+ * is not the daily average (20 November 2026: 4,50% overnight there, 5,30% by the next two recaps' changes), so
+ * Fridays stay without a point.
+ */
 export function recapLinks(html: string): string[] {
-  return [...new Set([...html.matchAll(/href="(https:\/\/thoibaonganhang\.vn\/diem-lai-thong-tin-kinh-te-ngay-[^"]+\.html)"/g)].map((m) => m[1]))];
+  return [...new Set([...html.matchAll(/href="(https:\/\/thoibaonganhang\.vn\/diem-lai-thong-tin-kinh-te-(?!tuan-)[^"]+\.html)"/g)].map((m) => m[1]))];
 }
 
 export const ibrate: Source = {
@@ -70,25 +76,26 @@ export const ibrate: Source = {
     for (const url of todo) {
       const text = htmlText(await fetchText(url, { timeoutMs: 15_000 }));
       const d = parseRecap(text);
-      // Weekly recaps share the tag but not the sentence: skipped, and not counted as a failure unless every one fails.
+      // A recap without the sentence is skipped, and not counted as a failure unless every new one lacks it.
       if (d) days.push(d);
       else unparsed++;
       done.add(url);
     }
     if (todo.length && !days.length) throw new Error(`none of ${todo.length} new recaps has the interbank sentence`);
     if (unparsed) log(`${unparsed} recap(s) without the interbank sentence`);
+    const pts = (f: (d: InterbankDay) => number): Point[] => days.map((d) => ({ ts: d.ts, value: f(d) }));
+    const written =
+      upsertSeries(db, VN_GB10Y, "ibrate", days.flatMap((d) => (d.y10 === null ? [] : [{ ts: d.ts, value: d.y10 }]))) +
+      upsertSeries(db, VN_INTERBANK.on, "ibrate", pts((d) => d.on)) +
+      upsertSeries(db, VN_INTERBANK.w1, "ibrate", pts((d) => d.w1)) +
+      upsertSeries(db, VN_INTERBANK.w2, "ibrate", pts((d) => d.w2)) +
+      upsertSeries(db, VN_INTERBANK.m1, "ibrate", pts((d) => d.m1));
+    // Marked as read only once the days are stored: a failed write must not lose them.
     db.prepare("INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").run(
       DONE_KEY,
       JSON.stringify([...done].slice(-60)),
       Date.now(),
     );
-    const pts = (f: (d: InterbankDay) => number): Point[] => days.map((d) => ({ ts: d.ts, value: f(d) }));
-    return (
-      upsertSeries(db, VN_GB10Y, "ibrate", days.flatMap((d) => (d.y10 === null ? [] : [{ ts: d.ts, value: d.y10 }]))) +
-      upsertSeries(db, VN_INTERBANK.on, "ibrate", pts((d) => d.on)) +
-      upsertSeries(db, VN_INTERBANK.w1, "ibrate", pts((d) => d.w1)) +
-      upsertSeries(db, VN_INTERBANK.w2, "ibrate", pts((d) => d.w2)) +
-      upsertSeries(db, VN_INTERBANK.m1, "ibrate", pts((d) => d.m1))
-    );
+    return written;
   },
 };

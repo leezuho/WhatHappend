@@ -30,11 +30,11 @@ export const SOURCE_META = {
   rss: { intervalMs: 10 * MIN },
   gdelt: { intervalMs: 15 * MIN },
   translate: { intervalMs: 5 * MIN, needsAi: true },
-  brief: { intervalMs: 24 * HOUR, needsAi: true },
+  brief: { intervalMs: 24 * HOUR, needsAi: true, slow: true },
   insights: { intervalMs: 30 * MIN, needsAi: true },
-  macronote: { intervalMs: 24 * HOUR, needsAi: true },
-  technote: { intervalMs: 24 * HOUR, needsAi: true },
-  themes: { intervalMs: 24 * HOUR, needsAi: true },
+  macronote: { intervalMs: 24 * HOUR, needsAi: true, slow: true },
+  technote: { intervalMs: 24 * HOUR, needsAi: true, slow: true },
+  themes: { intervalMs: 24 * HOUR, needsAi: true, slow: true },
   // Derived from the database only: the "What's new" change log (lib/data/changes.ts).
   changes: { intervalMs: 15 * MIN },
   // Alerts: sends to Telegram what the change log and a few conditions report (lib/data/alerts.ts).
@@ -105,6 +105,8 @@ export interface SourceMeta {
   requiresEnv?: string[];
   /** Needs a configured AI provider (see lib/ai/config.ts). */
   needsAi?: boolean;
+  /** One model request of one to five minutes: held back until the machine has been awake a few minutes. */
+  slow?: boolean;
 }
 
 export function sourceMeta(id: SourceId): SourceMeta {

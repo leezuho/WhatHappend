@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SOURCE_META } from "@/config/sources";
 import { fetchJson } from "./http";
-import { replaceEvents, type EventRow } from "./store";
+import { replaceEvents, utcTs, type EventRow } from "./store";
 import type { Source } from "./types";
 
 // GDACS (UN/EC Global Disaster Alert and Coordination System). Two windows:
@@ -69,7 +69,7 @@ export const gdacs: Source = {
         severity: p.alertscore ?? null,
         level: p.alertlevel ? p.alertlevel.toLowerCase() : null,
         url: p.url?.report ?? null,
-        ts: Date.parse(p.fromdate ?? "") || Date.now(),
+        ts: utcTs(p.fromdate) || Date.now(),
       });
     }
     return replaceEvents(db, "gdacs", [...byId.values()]);

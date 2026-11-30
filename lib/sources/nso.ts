@@ -222,6 +222,13 @@ function pendingCount(db: DatabaseSync): number {
   return Number(row?.value ?? 1);
 }
 
+/**
+ * The report was read and is not usable (too short, no figures, too few passed the checks). Only this counts
+ * toward MAX_ATTEMPTS: a failed download or model call says nothing about the report, and three of them in a
+ * row (the fast model answered 503 eighteen times on 23–26 November 2026) would have dropped the month for good.
+ */
+class ReportError extends Error {}
+
 /** Reports still to read, newest first: never read, or failed fewer than MAX_ATTEMPTS times. */
 export function pendingReports(refs: ReportRef[], records: ReportRecords): ReportRef[] {
   return refs.filter((r) => {
@@ -285,12 +292,12 @@ export const nso: Source = {
       try {
         const post = await fetchJson(`${API}/${ref.id}?_fields=id,content`, Post, { timeoutMs: 30_000 });
         const text = normText(htmlText(post.content.rendered)).slice(0, MAX_CHARS);
-        if (text.length < 2000) throw new Error(`report ${ref.id} has only ${text.length} characters`);
+        if (text.length < 2000) throw new ReportError(`report ${ref.id} has only ${text.length} characters`);
         const res = await generateJson({ tier: "fast", system: NSO_SYSTEM, user: nsoUserPrompt(ref, text), schema: Out, maxTokens: 8192, db });
-        if (!res.data) throw new Error(`no figures from ${res.model} (stop_reason=${res.stopReason})`);
+        if (!res.data) throw new ReportError(`no figures from ${res.model} (stop_reason=${res.stopReason})`);
         const { values, dropped, missing, derived } = checkReport(res.data.values, text, ref);
         const kept = Object.keys(values);
-        if (kept.length < 4) throw new Error(`only ${kept.length} figures passed the checks (${Object.entries(dropped).map(([k, r]) => `${k}: ${r}`).join("; ") || "none given"})`);
+        if (kept.length < 4) throw new ReportError(`only ${kept.length} figures passed the checks (${Object.entries(dropped).map(([k, r]) => `${k}: ${r}`).join("; ") || "none given"})`);
         for (const f of NSO_FIELDS) {
           if (values[f.key] !== undefined) written += upsertSeries(db, nsoId(f.key), "nso", [{ ts: fieldTs(f, ref.year, ref.month), value: values[f.key] }]);
         }
@@ -301,8 +308,10 @@ export const nso: Source = {
             (Object.keys(dropped).length ? `; dropped ${Object.entries(dropped).map(([k, r]) => `${k} (${r})`).join(", ")}` : ""),
         );
       } catch (err) {
+        // Could not be fetched or sent to the model: the run fails and the report is tried again, uncounted.
+        if (!(err instanceof ReportError)) throw err;
         failed++;
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = err.message;
         records[key] = { id: ref.id, link: ref.link, title: ref.title, published: ref.published, at: now, kept: [], missing: [], dropped: {}, attempts: (prev?.attempts ?? 0) + 1, error: msg };
         log(`${key}: ${msg}`);
       }

@@ -136,8 +136,8 @@ export function getTile(db: DatabaseSync, def: SeriesDef, now = Date.now()): Til
   const spark = getPoints(db, def.id, now - 45 * DAY).slice(-30);
   const q = db.prepare("SELECT price, change, change_pct, ts FROM quotes WHERE series_id = ?").get(def.id) as QuoteDb | undefined;
   if (q) {
-    // Make the sparkline end at the live price.
-    const tail = spark.length && spark[spark.length - 1].ts >= q.ts - DAY / 2 ? spark.slice(0, -1) : spark;
+    // Make the sparkline end at the live price: the bar of the quote's own (UTC) day gives way to it.
+    const tail = spark.length && spark[spark.length - 1].ts >= Math.floor(q.ts / DAY) * DAY ? spark.slice(0, -1) : spark;
     return {
       value: q.price,
       change: q.change,

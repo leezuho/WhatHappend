@@ -95,10 +95,14 @@ export interface EventRow {
   ts: number;
 }
 
-/** Replace a source's events (feeds return their full current window each time). */
+/**
+ * Replace a source's events (feeds return their full current window each time). As in replaceItems, a stored
+ * translation is kept only while the title is unchanged: USGS revises a quake's magnitude and distance, and the
+ * Vietnamese title went on giving the first estimate ("M5.0 … 104 km" beside "M4.9 … 105 km").
+ */
 export function replaceEvents(db: DatabaseSync, source: string, events: EventRow[]): number {
-  const keepVi = db.prepare("SELECT id, title_vi FROM events WHERE source = ? AND title_vi IS NOT NULL");
-  const known = new Map((keepVi.all(source) as { id: string; title_vi: string }[]).map((r) => [r.id, r.title_vi]));
+  const keepVi = db.prepare("SELECT id, title, title_vi FROM events WHERE source = ? AND title_vi IS NOT NULL");
+  const known = new Map((keepVi.all(source) as { id: string; title: string; title_vi: string }[]).map((r) => [r.id, r]));
   const del = db.prepare("DELETE FROM events WHERE source = ?");
   const ins = db.prepare(
     "INSERT OR REPLACE INTO events (id, source, type, title, title_vi, lat, lng, severity, level, url, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -107,7 +111,8 @@ export function replaceEvents(db: DatabaseSync, source: string, events: EventRow
     del.run(source);
     for (const e of events) {
       if (!Number.isFinite(e.lat) || !Number.isFinite(e.lng)) continue;
-      ins.run(e.id, source, e.type, e.title, known.get(e.id) ?? null, e.lat, e.lng, e.severity ?? null, e.level ?? null, e.url ?? null, e.ts);
+      const old = known.get(e.id);
+      ins.run(e.id, source, e.type, e.title, old && old.title === e.title ? old.title_vi : null, e.lat, e.lng, e.severity ?? null, e.level ?? null, e.url ?? null, e.ts);
     }
     return events.length;
   });
@@ -121,6 +126,18 @@ export function hashId(input: string): string {
 export function dayTs(date: string | number | Date): number {
   const d = new Date(date);
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+/**
+ * A timestamp as ms epoch, read as UTC when it carries no offset: Date.parse alone reads "2026-11-01T00:00:00"
+ * in the machine's time zone, which put GDACS events seven hours early on a UTC+7 machine. 0 when unusable.
+ */
+export function utcTs(s: string | null | undefined): number {
+  const text = s?.trim();
+  if (!text) return 0;
+  const bare = /T\d{2}:\d{2}/.test(text) && !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text);
+  const ts = Date.parse(bare ? `${text}Z` : text);
+  return Number.isFinite(ts) ? ts : 0;
 }
 
 /** Insert-or-update events one by one (for sources that accumulate rather than replace). */

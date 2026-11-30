@@ -62,7 +62,7 @@ còn lại                                → "neutral"
 
 Ngưỡng hai phía không đối xứng có chủ đích: chỉ báo căng thẳng thường lệch phải, nên cần bằng chứng mạnh hơn mới kết luận risk-off.
 
-**Giữ 2 phiên.** Phiên là các ngày có giá VIX (hoặc S&P nếu thiếu VIX). Hàm đọc 15 phiên gần nhất: các phiên trước đọc tại cuối ngày của phiên đó, phiên mới nhất đọc tại `now` (nên số liệu ngừng cập nhật bị giảm trọng số). Trạng thái ban đầu là kết quả của phiên đầu tiên có dữ liệu; sau đó chỉ đổi khi kết quả mới giữ **2 phiên liên tiếp**. Ghi đè VIX > 35 đổi ngay, không chờ. Kết quả trả thêm:
+**Giữ 2 phiên.** Phiên là các ngày có giá VIX (hoặc S&P nếu thiếu VIX). Hàm đọc 15 phiên gần nhất: các phiên trước đọc tại cuối ngày của phiên đó, phiên mới nhất đọc tại `now` (nên số liệu ngừng cập nhật bị giảm trọng số). Trạng thái ban đầu là kết quả của phiên đầu tiên có dữ liệu; sau đó chỉ đổi khi kết quả mới giữ **2 phiên liên tiếp**. Ghi đè VIX > 35 đổi ngay, không chờ. Kết quả trả thêm: Phiên mới nhất chỉ được tính vào 2 phiên khi đã kết thúc (`now` ≥ 21:00 UTC của ngày đó, `US_CLOSE_UTC`); trước đó nó chỉ tạo `pending`. Yahoo đưa nến VIX của ngày lên từ trước giờ mở cửa nhiều tiếng, và khi nến đó được tính là phiên thứ hai, trạng thái đã đổi từ né rủi ro sang trung tính lúc 04:12 giờ New York ngày 24/11/2026. Vượt ngưỡng VIX > 35 vẫn đổi ngay.
 
 - `since`: phiên đầu của trạng thái hiện tại; `sinceAtLeast = true` khi trạng thái đã có từ đầu 15 phiên xét (popover ghi "từ … hoặc sớm hơn").
 - `pending`: kết quả của phiên mới nhất khi nó khác trạng thái đang hiện ("Phiên gần nhất nghiêng về …").

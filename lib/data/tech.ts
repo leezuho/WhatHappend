@@ -71,7 +71,8 @@ export function techStockRows(db: DatabaseSync, now = Date.now()): TechStockRow[
       price,
       currency: cap?.currency ?? null,
       ch1d: live?.change_pct ?? null,
-      ch1m: price === null ? null : changeSince(points, price, now - 30 * DAY),
+      // A month back from the day of the price, as in lib/data/markets.ts.
+      ch1m: price === null ? null : changeSince(points, price, Math.min(now, live?.ts ?? points.at(-1)?.ts ?? now) - 30 * DAY),
       chYtd: price === null ? null : changeSince(points, price, yearStart - 1),
       capUsd: cap && rate ? cap.cap / rate : null,
       spark: thin(points.filter((p) => p.ts >= now - 365 * DAY)),

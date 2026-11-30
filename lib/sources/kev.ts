@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { SOURCE_META } from "@/config/sources";
-import { fetchJson } from "./http";
+import { errorText, fetchJson } from "./http";
 import { dayTs, replaceItems } from "./store";
 import type { Source } from "./types";
 
@@ -11,6 +11,15 @@ import type { Source } from "./types";
 const DAY = 24 * 3600_000;
 const WINDOW_DAYS = 30;
 const MAX_ROWS = 60;
+
+/**
+ * The catalog on cisa.gov, then CISA's own copy on GitHub (github.com/cisagov/kev-data, same file): from
+ * 26 November 2026 cisa.gov answered 403 to about half the requests.
+ */
+const CATALOG_URLS = [
+  "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+  "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json",
+];
 
 const Vuln = z.object({
   cveID: z.string(),
@@ -73,9 +82,21 @@ export function recentKev(vulns: z.infer<typeof Vuln>[], now: number, days = WIN
 export const kev: Source = {
   id: "kev",
   ...SOURCE_META.kev,
-  async run({ db }) {
-    const r = await fetchJson("https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json", Resp, { timeoutMs: 40_000 });
-    if (!r.vulnerabilities.length) throw new Error("KEV catalog is empty");
+  async run({ db, log }) {
+    let r: z.infer<typeof Resp> | undefined;
+    const errors: string[] = [];
+    for (const url of CATALOG_URLS) {
+      try {
+        r = await fetchJson(url, Resp, { timeoutMs: 40_000 });
+        if (!r.vulnerabilities.length) throw new Error("KEV catalog is empty");
+        break;
+      } catch (err) {
+        r = undefined;
+        errors.push(errorText(err));
+      }
+    }
+    if (!r) throw new Error(errors.join(" | "));
+    if (errors.length) log(`read from the GitHub copy (catalog ${r.catalogVersion}): ${errors[0]}`);
     const now = Date.now();
     const rows = recentKev(r.vulnerabilities, now).slice(0, MAX_ROWS);
     const vendors = replaceItems(

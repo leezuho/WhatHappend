@@ -48,6 +48,12 @@ function getJson(url: string): Promise<unknown> {
       let body = "";
       res.setEncoding("utf8");
       res.on("data", (c: string) => (body += c));
+      // Cut off after the headers, the response emits neither "end" nor a request error: the promise stayed
+      // pending and the source never ran again until the worker restarted.
+      res.on("error", reject);
+      res.on("close", () => {
+        if (!res.complete) reject(new Error(`connection closed mid-response for ${url}`));
+      });
       res.on("end", () => {
         if (res.statusCode !== 200) return reject(new Error(`HTTP ${res.statusCode} for ${url}`));
         try {
