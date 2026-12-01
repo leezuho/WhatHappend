@@ -259,3 +259,16 @@ test("assetClassRowsVnd: dollar assets in dong, the dollar index swapped for USD
   upsertSeries(db, "vcb:SAVE_12M", "vcb", [{ ts: Date.UTC(2025, 11, 20), value: 4.8 }]);
   assert.deepEqual([savingsYtd(db, now)!.rate, savingsYtd(db, now)!.fromYearStart], [4.8, true], "the rate in force on 1 January wins");
 });
+
+test("vnMarketDates: FTSE's inclusion tranches on their official effective Mondays", async () => {
+  const { vnMarketDates } = await import("@/lib/data/vietnam");
+  const ftse = vnMarketDates(Date.UTC(2027, 0, 1), Date.UTC(2027, 11, 31)).filter((d) => d.kind === "ftse");
+  assert.deepEqual(
+    ftse.map((d) => [new Date(d.ts).toISOString().slice(0, 10), new Date(d.ts).getUTCDay(), d.ftse?.added, d.ftse?.total]),
+    [
+      ["2027-03-22", 1, 20, 30],
+      ["2027-06-21", 1, 35, 65],
+      ["2027-09-20", 1, 35, 100],
+    ],
+  );
+});

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { SERIES } from "@/config/series";
-import { GSO_RELEASE_DAY, VN30F_WEEKDAY, VN_BAND, VN_MARKET_HOLIDAYS, VN_CENTRAL_RATE, VN_CITIES, VN_FOREIGN, VN_HAZARD_BOX, VN_STORM_BOX, type Box } from "@/config/vietnam";
+import { FTSE_VN_TRANCHES, GSO_RELEASE_DAY, VN30F_WEEKDAY, VN_BAND, VN_MARKET_HOLIDAYS, VN_CENTRAL_RATE, VN_CITIES, VN_FOREIGN, VN_HAZARD_BOX, VN_STORM_BOX, type Box } from "@/config/vietnam";
 import { pick, type Locale } from "@/lib/i18n";
 import { getPoints, hanoiDay, lastPerDay } from "./series";
 
@@ -218,12 +218,14 @@ export function vnHazards(db: DatabaseSync, lang: Locale, days = 14, now = Date.
 // ---------------------------------------------------------------- market calendar
 
 export interface VnDate {
-  kind: "vn30f" | "gso";
+  kind: "vn30f" | "gso" | "ftse";
   /** Midnight UTC of the day. */
   ts: number;
-  /** The month the date belongs to: the expiring contract's, or the month the statistics cover. */
+  /** The month the date belongs to: the expiring contract's, the month the statistics cover, the FTSE review's. */
   month: number;
   year: number;
+  /** FTSE only: which tranche, the weight it adds and the total after it (%). */
+  ftse?: { tranche: number; added: number; total: number };
 }
 
 /** Third `weekday` (0 = Sunday) of a month, as midnight UTC. */
@@ -257,6 +259,11 @@ export function vnMarketDates(from: number, until: number): VnDate[] {
     // Released this month: the previous month's numbers.
     const covered = new Date(Date.UTC(y, m - 1, 1));
     out.push({ kind: "gso", ts: Date.UTC(month.getUTCFullYear(), month.getUTCMonth(), GSO_RELEASE_DAY), month: covered.getUTCMonth(), year: covered.getUTCFullYear() });
+  }
+  for (const t of FTSE_VN_TRANCHES) {
+    const ts = Date.parse(`${t.effective}T00:00:00Z`);
+    const d = new Date(ts);
+    out.push({ kind: "ftse", ts, month: d.getUTCMonth(), year: d.getUTCFullYear(), ftse: { tranche: t.tranche, added: t.added, total: t.total } });
   }
   // A day counts from its start, so today's expiry still shows in the afternoon.
   return out.filter((d) => d.ts + DAY > from && d.ts <= until).sort((a, b) => a.ts - b.ts);

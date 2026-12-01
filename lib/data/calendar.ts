@@ -129,7 +129,12 @@ export function calendarForBrief(db: DatabaseSync, now: number): { upcoming: Bri
     ...vnMarketDates(vnDayStart(now) - DAY, until).flatMap((v) => {
       const ts = v.ts + 10 * 3600_000; // 17:00 Hanoi, as the calendar panel stamps it
       if (!inWindow(ts)) return [];
-      const event = v.kind === "vn30f" ? `VN30 futures expiry (${v.month + 1}/${v.year} contract)` : `Vietnam statistics office monthly data (${v.month + 1}/${v.year})`;
+      const event =
+        v.kind === "vn30f"
+          ? `VN30 futures expiry (${v.month + 1}/${v.year} contract)`
+          : v.kind === "ftse" && v.ftse
+            ? `FTSE adds Vietnam to its emerging-market indices, tranche ${v.ftse.tranche} of 4 (+${v.ftse.added}% of weight, ${v.ftse.total}% in all), effective at the open`
+            : `Vietnam statistics office monthly data (${v.month + 1}/${v.year})`;
       return [{ when: vnWhen(v.ts, true), ts, country: "VND", event, impact: "Medium" as const }];
     }),
   ].sort((a, b) => a.ts - b.ts);

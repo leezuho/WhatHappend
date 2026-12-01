@@ -1138,6 +1138,8 @@
     "vn": "Việt Nam",
     "vn30f": "Đáo hạn hợp đồng tương lai VN30 tháng {month}",
     "vn30fDetail": "Thứ Năm thứ ba của tháng; lùi về phiên liền trước nếu trùng ngày nghỉ.",
+    "ftse": "FTSE: Việt Nam vào nhóm mới nổi, đợt {n}/4",
+    "ftseDetail": "Hiệu lực từ phiên mở cửa: thêm {added}% tỷ trọng, tổng {total}%. Quỹ chỉ số giao dịch ở phiên đóng cửa liền trước.",
     "gso": "Cục Thống kê công bố số liệu kinh tế tháng {month}",
     "gsoDetail": "CPI, sản xuất công nghiệp, bán lẻ, xuất nhập khẩu, FDI",
     "gsoQuarter": "CPI, xuất nhập khẩu, FDI, kèm GDP quý {q}",

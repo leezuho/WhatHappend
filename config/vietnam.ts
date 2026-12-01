@@ -81,6 +81,20 @@ export const VN_MARKET_HOLIDAYS: string[] = [
  */
 export const GSO_RELEASE_DAY = 3;
 
+/**
+ * FTSE Russell's phased inclusion of Vietnam in its Global Equity Index Series as a Secondary Emerging market, each
+ * tranche effective from the open on that Monday, with the share of investability weight it adds and the running
+ * total. From "Reclassification of Vietnam from Frontier to Secondary Emerging Market Status - FAQ", v1.3, August
+ * 2026 (https://www.lseg.com/content/dam/ftse-russell/en_us/documents/policy-documents/ftse-faq-document-vietnam-reclassification.pdf,
+ * read 2026-12-01). FTSE may still change a tranche after assessing replication; check each new FAQ version.
+ */
+export const FTSE_VN_TRANCHES = [
+  { effective: "2026-09-21", tranche: 1, added: 10, total: 10 },
+  { effective: "2027-03-22", tranche: 2, added: 20, total: 30 },
+  { effective: "2027-06-21", tranche: 3, added: 35, total: 65 },
+  { effective: "2027-09-20", tranche: 4, added: 35, total: 100 },
+] as const;
+
 // Indices besides the VN-Index (lib/sources/vnstocks.ts): series id, SSI iBoard
 // index id (live level), VNDirect code (daily history).
 

@@ -1138,6 +1138,8 @@
     "vn": "Vietnam",
     "vn30f": "VN30 futures expire ({month} contract)",
     "vn30fDetail": "Third Thursday of the month; the trading day before when that is a holiday.",
+    "ftse": "FTSE: Vietnam's emerging-market inclusion, tranche {n} of 4",
+    "ftseDetail": "Effective from the open: +{added}% of its weight, {total}% in all. Index funds trade at the close of the session before.",
     "gso": "Statistics Office: economic data for {month}",
     "gsoDetail": "CPI, industrial output, retail sales, trade, FDI",
     "gsoQuarter": "CPI, trade, FDI, plus GDP for quarter {q}",

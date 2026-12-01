@@ -721,6 +721,16 @@ export async function getCalendar(lang: Locale, days = 21, kinds: CalendarEntry[
     // Stamped 17:00 Hanoi so the day's entry stays listed through the session.
     ...vnMarketDates(now, until).map((v) => {
       const month = `${v.month + 1}/${v.year}`;
+      if (v.kind === "ftse" && v.ftse) {
+        const f = v.ftse;
+        return {
+          kind: "vn" as const,
+          ts: v.ts + 10 * 3600_000,
+          title: t.ftse.replace("{n}", String(f.tranche)),
+          detail: t.ftseDetail.replace("{added}", String(f.added)).replace("{total}", String(f.total)),
+          allDay: true,
+        };
+      }
       return v.kind === "vn30f"
         ? { kind: "vn" as const, ts: v.ts + 10 * 3600_000, title: t.vn30f.replace("{month}", month), detail: t.vn30fDetail, allDay: true }
         : {
