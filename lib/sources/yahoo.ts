@@ -2,6 +2,7 @@ import YahooFinance from "yahoo-finance2";
 import { SOURCE_META } from "@/config/sources";
 import { YAHOO_SYMBOLS } from "@/config/series";
 import { TECH_SYMBOLS } from "@/config/tech";
+import { getLastPoints } from "@/lib/data/series";
 import { replaceItems, upsertQuotes, upsertSeries, type QuoteRow } from "./store";
 import type { Source } from "./types";
 
@@ -36,16 +37,62 @@ function barDay(date: Date, tz: string | undefined): number {
  */
 const isPrice = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v !== 0;
 
+/**
+ * The symbol we asked for, for a quote Yahoo returned. It sometimes answers "INR=X" as "USDINR=X" (the same pair):
+ * stored under the name it gave, the quote we read went stale, and INR=X was "missing" 158 times from 17 to 30
+ * November 2026 while yahoo:USDINR=X and ten other such rows piled up. Null for a symbol we did not ask for.
+ */
+export function requestedSymbol(symbol: string, wanted: ReadonlySet<string>): string | null {
+  if (wanted.has(symbol)) return symbol;
+  const pair = /^USD([A-Z]{3})=X$/.exec(symbol);
+  return pair && wanted.has(`${pair[1]}=X`) ? `${pair[1]}=X` : null;
+}
+
+/**
+ * Daily bars to store. Futures and currencies trade from Sunday evening, and Yahoo keeps a bar dated Sunday (or
+ * Saturday) for that stub of a session: gold on Sunday 22 November 2026 was 3,610.7 between Friday's 3,515.4 and
+ * Monday's 3,651.4. It became the base of "1 week" on Sundays and a session of its own in the DXY gauge. Only
+ * crypto trades on the weekend.
+ */
+export function sessionBars(bars: { date: Date; close?: number | null }[], tz: string | undefined, crypto: boolean): { ts: number; value: number }[] {
+  return bars.flatMap((b) => {
+    if (!isPrice(b.close)) return [];
+    const ts = barDay(b.date, tz);
+    const weekday = new Date(ts).getUTCDay();
+    return crypto || (weekday !== 0 && weekday !== 6) ? [{ ts, value: b.close }] : [];
+  });
+}
+
+/**
+ * A quote built from the last two daily bars, for a symbol whose stored quote is a day old and older than its newest bar: Yahoo's
+ * quote for coffee (KC=F) sat 115 hours old in late November 2026 while the daily history had the newer sessions.
+ */
+export function quoteFromBars(seriesId: string, points: { ts: number; value: number }[]): QuoteRow | null {
+  const last = points.at(-1);
+  if (!last) return null;
+  const prev = points.at(-2);
+  return {
+    seriesId,
+    price: last.value,
+    change: prev ? last.value - prev.value : null,
+    changePct: prev && prev.value ? (last.value / prev.value - 1) * 100 : null,
+    marketState: "CLOSED",
+    ts: last.ts,
+  };
+}
+
 export const yahoo: Source = {
   id: "yahoo",
   ...SOURCE_META.yahoo,
   async run({ db, log }) {
     const quotes = await yf.quote(YAHOO_SYMBOLS, { return: "array" });
-    const rows: QuoteRow[] = quotes.flatMap((q) =>
-      isPrice(q.regularMarketPrice)
+    const wanted = new Set(YAHOO_SYMBOLS);
+    const rows: QuoteRow[] = quotes.flatMap((q) => {
+      const symbol = requestedSymbol(q.symbol, wanted);
+      return symbol && isPrice(q.regularMarketPrice)
         ? [
             {
-              seriesId: `yahoo:${q.symbol}`,
+              seriesId: `yahoo:${symbol}`,
               price: q.regularMarketPrice,
               change: q.regularMarketChange ?? null,
               changePct: q.regularMarketChangePercent ?? null,
@@ -53,11 +100,14 @@ export const yahoo: Source = {
               ts: q.regularMarketTime instanceof Date ? q.regularMarketTime.getTime() : Date.now(),
             },
           ]
-        : [],
-    );
+        : [];
+    });
     const missing = YAHOO_SYMBOLS.filter((s) => !rows.some((r) => r.seriesId === `yahoo:${s}`));
     if (missing.length) log(`no quote for: ${missing.join(", ")}`);
     let written = upsertQuotes(db, rows);
+    // Rows left by aliases before requestedSymbol, or by symbols since dropped from the config.
+    const ids = YAHOO_SYMBOLS.map((s) => `yahoo:${s}`);
+    db.prepare(`DELETE FROM quotes WHERE series_id LIKE 'yahoo:%' AND series_id NOT IN (${ids.map(() => "?").join(",")})`).run(...ids);
 
     // Market cap and trading currency of the tech page's stocks (the quotes table keeps only prices).
     const caps = quotes.flatMap((q) =>
@@ -69,6 +119,9 @@ export const yahoo: Source = {
     if (last && Date.now() - Number(last.value) < HISTORY_EVERY) return written;
 
     const count = db.prepare("SELECT COUNT(*) AS n FROM observations WHERE series_id = ?");
+    const dropWeekends = db.prepare("DELETE FROM observations WHERE series_id = ? AND strftime('%w', ts / 1000, 'unixepoch') IN ('0', '6')");
+    const storedQuote = db.prepare("SELECT ts FROM quotes WHERE series_id = ?");
+    const behind: QuoteRow[] = [];
     for (const symbol of YAHOO_SYMBOLS) {
       const id = `yahoo:${symbol}`;
       const have = (count.get(id) as { n: number }).n;
@@ -77,12 +130,26 @@ export const yahoo: Source = {
       const days = have < 200 || TECH.has(symbol) ? BACKFILL_DAYS : 10;
       try {
         const chart = await yf.chart(symbol, { period1: new Date(Date.now() - days * DAY), interval: "1d" });
-        const tz = chart.meta.exchangeTimezoneName;
-        const points = chart.quotes.flatMap((b) => (isPrice(b.close) ? [{ ts: barDay(b.date, tz), value: b.close }] : []));
+        const crypto = chart.meta.instrumentType === "CRYPTOCURRENCY";
+        const points = sessionBars(chart.quotes, chart.meta.exchangeTimezoneName, crypto);
+        // Weekend stubs stored before sessionBars dropped them.
+        if (!crypto) dropWeekends.run(id);
         written += upsertSeries(db, id, "yahoo", points);
+        const quoted = storedQuote.get(id) as { ts: number } | undefined;
+        const last = points.at(-1);
+        // Over a day old as well: a live quote early in a session (Sydney opens at 23:00 UTC, before its day's UTC
+        // midnight stamp) can be older than the bar that is being built.
+        if (last && (!quoted || (quoted.ts < last.ts && Date.now() - quoted.ts > DAY))) {
+          const q = quoteFromBars(id, getLastPoints(db, id, 2));
+          if (q) behind.push(q);
+        }
       } catch (err) {
         log(`history ${symbol}: ${err instanceof Error ? err.message : err}`);
       }
+    }
+    if (behind.length) {
+      log(`quote older than the daily history, taken from the bars: ${behind.map((q) => q.seriesId.slice("yahoo:".length)).join(", ")}`);
+      written += upsertQuotes(db, behind);
     }
     db.prepare("INSERT OR REPLACE INTO kv (key, value, updated_at) VALUES ('yahoo:history', ?, ?)").run(String(Date.now()), Date.now());
     return written;

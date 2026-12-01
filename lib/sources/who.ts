@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SOURCE_META } from "@/config/sources";
 import { fetchJson } from "./http";
-import { replaceItems } from "./store";
+import { nonEmpty, replaceItems } from "./store";
 import type { Source } from "./types";
 
 // WHO Disease Outbreak News (the old RSS feed is gone). The API defaults to
@@ -31,7 +31,7 @@ export const who: Source = {
     return replaceItems(
       db,
       "who",
-      r.value.map((d) => ({
+      nonEmpty(r.value, "WHO outbreak news").map((d) => ({
         id: d.DonId || d.UrlName,
         title: ((d.UseOverrideTitle && d.OverrideTitle) || d.Title || d.UrlName).trim(),
         url: `https://www.who.int/emergencies/disease-outbreak-news/item/${d.UrlName}`,

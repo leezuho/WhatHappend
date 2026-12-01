@@ -75,7 +75,7 @@ test("observe: releases with an actual, KEV entries of watched vendors only", ()
 test("changes source: the first run only saves the state, later runs log the difference", async () => {
   const db = openDb(":memory:");
   const logs: string[] = [];
-  const ctx = { db, log: (m: string) => logs.push(m) };
+  const ctx = { db, log: (m: string) => logs.push(m), note: (m: string) => logs.push(m) };
   replaceItems(db, "kev", [{ id: "CVE-1", title: "t", ts: Date.now() - H, data: { vendor: "Apple", product: "iOS" } }]);
   assert.equal(await changes.run(ctx), 0);
   assert.match(logs[0], /first run/);

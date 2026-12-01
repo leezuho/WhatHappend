@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { SOURCE_META } from "@/config/sources";
 import { CALENDAR_ACTUALS, type ActualDef } from "@/config/calendar";
+import { calendarRunway } from "@/lib/data/calendar";
 import { getPoints } from "@/lib/data/series";
 import { fetchJson } from "./http";
 import { fetchFredPoints } from "./fred";
@@ -148,9 +149,12 @@ export async function addActuals(
 export const calendar: Source = {
   id: "calendar",
   ...SOURCE_META.calendar,
-  async run({ db, log }) {
+  async run({ db, log, note }) {
     const rows = await fetchJson("https://nfs.faireconomy.media/ff_calendar_thisweek.json", Resp);
     const now = Date.now();
+    // The calendar panels read these lists too; this source runs hourly and flags one about to run out.
+    const runway = calendarRunway(now);
+    if (runway.length) note(`hand-kept calendar running out: ${runway.join("; ")}`);
     const keep = rows
       .map((r) => ({ ...r, ts: Date.parse(r.date) }))
       .filter((r) => Number.isFinite(r.ts) && r.ts >= now - KEEP_RELEASED)

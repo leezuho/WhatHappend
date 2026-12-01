@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SOURCE_META } from "@/config/sources";
 import { fetchJson } from "./http";
-import { replaceEvents, utcTs, type EventRow } from "./store";
+import { nonEmpty, replaceEvents, utcTs, type EventRow } from "./store";
 import type { Source } from "./types";
 
 // GDACS (UN/EC Global Disaster Alert and Coordination System). Two windows:
@@ -19,6 +19,8 @@ const Feature = z.object({
     alertlevel: z.string().nullish(),
     alertscore: z.number().nullish(),
     fromdate: z.string().nullish(),
+    /** Date of the latest episode: a drought that began years ago is still updated weekly. */
+    todate: z.string().nullish(),
     url: z.object({ report: z.string().nullish() }).passthrough().nullish(),
   }).passthrough(),
 });
@@ -34,6 +36,17 @@ function shorten(title: string, max = 90): string {
   const cut = t.slice(0, max);
   const comma = cut.lastIndexOf(",");
   return `${(comma > 40 ? cut.slice(0, comma) : cut).trim()}…`;
+}
+
+/**
+ * When an event last happened: its latest episode (`todate`), not its start. The map shows the last 14 days, and
+ * droughts that began in 2022 or 2025 and were still on orange alert never made it on (2026-11-30).
+ */
+export function eventTs(from: string | null | undefined, to: string | null | undefined, now: number): number {
+  const start = utcTs(from);
+  const last = utcTs(to);
+  const ts = last && last <= now + 24 * 3600_000 ? Math.max(start, last) : start;
+  return ts || now;
 }
 
 function ymd(ts: number): string {
@@ -52,6 +65,7 @@ export const gdacs: Source = {
   id: "gdacs",
   ...SOURCE_META.gdacs,
   async run({ db }) {
+    const now = Date.now();
     const [severe, recent] = await Promise.all([search("TC;FL;VO;DR;WF;EQ", 30, "Orange;Red"), search("TC;FL;VO", 7)]);
     const byId = new Map<string, EventRow>();
     for (const f of [...severe, ...recent]) {
@@ -69,9 +83,10 @@ export const gdacs: Source = {
         severity: p.alertscore ?? null,
         level: p.alertlevel ? p.alertlevel.toLowerCase() : null,
         url: p.url?.report ?? null,
-        ts: utcTs(p.fromdate) || Date.now(),
+        ts: eventTs(p.fromdate, p.todate, now),
       });
     }
-    return replaceEvents(db, "gdacs", [...byId.values()]);
+    // Either query may be empty (a week without cyclones, floods or eruptions); both at once never was.
+    return replaceEvents(db, "gdacs", nonEmpty([...byId.values()], "GDACS events"));
   },
 };

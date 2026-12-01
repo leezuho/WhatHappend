@@ -11,6 +11,7 @@
 interface SourceContext {
   db: DatabaseSync;               // node:sqlite
   log: (msg: string) => void;     // đã gắn tiền tố "[<id>]"
+  note: (msg: string) => void;    // lần chạy vẫn ok nhưng thiếu một phần; xem §2.2
 }
 
 interface Source {
@@ -60,6 +61,14 @@ Worker chủ yếu chạy trên laptop. Trong tuần đến 30/11/2026, `fetch_l
 - **Nguồn `slow`** (`SOURCE_META`: `brief`, `macronote`, `technote`, `themes`, mỗi lần một request model 1–5 phút): worker chỉ khởi động khi máy đã thức ít nhất 3 phút (`AWAKE_BEFORE_SLOW_MS`). Khởi động trong một lần thức dưới một phút thì chắc chắn bị cắt, mà vẫn tốn một lượt trong hạn mức 20 lượt/ngày.
 - **Hạn chót mỗi lần chạy** (`withDeadline`, 30 phút): promise không bao giờ kết thúc từng giữ nguồn trong `running` đến khi khởi động lại worker (ví dụ `mospi` khi server đóng kết nối giữa chừng). Quá hạn thì ghi lỗi `no result after 30 minutes` và nhả chỗ.
 - **Kết quả tốt mới hơn được giữ**: lần chạy lỗi mà `source_status.last_ok` đã mới hơn lúc nó bắt đầu (do `npm run fetch` ở terminal khác hoặc `scripts/apply-backfill.mjs`) thì chỉ ghi `fetch_log`. Ngày 30/11/2026 một lần chạy `brief` bắt đầu trước khi backfill, lỗi sau đó và để panel báo "Lỗi nguồn" cạnh bản tin của ngày.
+
+### 2.2 Chạy được một phần (2026-12-01)
+
+Nhiều nguồn gọi nhiều request và chỉ FAIL khi quá nửa số request lỗi (`fred`, `imf`, `oecd`, `bis`, `pkgtrends`). Trước 2026-12-01, phần lỗi chỉ nằm trong log: 7/26 lần chạy `fred` "ok" trong tuần đến 30/11 thiếu 5–8 series, và khi vang.today bị chặn `sjc` dùng PNJ, mất ba dòng giá mà vẫn báo ok.
+
+- Nguồn gọi `note(msg)` cho phần thiếu hoặc phần lấy từ dự phòng. Runner gom các ghi chú (nối bằng `; `, tối đa 500 ký tự, `noteText`) và lần chạy tốt ghi chúng vào `source_status.error` với `ok = 1`, cùng vào `fetch_log.error`. Lần chạy tốt không có ghi chú thì `error = NULL`. `isDue` và `retryWait` chỉ đọc `error` khi `ok = 0`, nên ghi chú không đổi lịch chạy.
+- Web (`getPanelStatus`) trả thêm `partial: { source, note }[]` cho các nguồn `ok = 1` có `error`. `PanelStatusLine` đổi chấm xanh thành chấm vàng (không có chữ, `aria-label` "Thiếu một phần") và đưa ghi chú vào tooltip.
+- Đang dùng: `fred`, `imf`, `bis`, `pkgtrends` (`missing N of M: <mã>`), `oecd`, `bis` (thêm `nothing for <mã> <nước>`), `imfcpi` (`nothing for <nước>`), `sjc` (dự phòng PNJ, LLDD 02 §7.2), `calendar` (lịch khai tay sắp hết, LLDD 02 §5.2).
 
 ## 3. Scheduler (`worker/index.ts`)
 
@@ -124,6 +133,7 @@ npm run fetch                    # in hướng dẫn và danh sách nguồn
 | `upsertQuotes(db, quotes: QuoteRow[])` | Upsert `quotes` |
 | `replaceItems(db, kind, items: ItemRow[])` | Thay toàn bộ snapshot của `kind`; `data` được `JSON.stringify` |
 | `replaceEvents(db, source, events: EventRow[])` | Thay events của `source`, giữ lại `title_vi`. Bản dịch chỉ giữ khi tiêu đề không đổi, như `replaceItems` (USGS sửa độ lớn và khoảng cách sau ước tính đầu). |
+| `nonEmpty(list, what)` | Trả `list`, hoặc ném `<what>: empty list; kept the previous one` khi rỗng. Dùng trước `replaceItems`/`replaceEvents` ở nguồn bình thường luôn có mục (`hackernews`, `who`, `launches`, `wikipedia`, `kalshi`, `polymarket`, `usgs`, `eonet`, `gdacs`): danh sách rỗng từ các nguồn đó là feed hỏng, và thay vào sẽ làm trống panel mà không báo (2026-12-01). |
 | `hashId(input)` | sha1 → 16 ký tự hex |
 | `dayTs(date)` | 00:00 UTC của ngày tương ứng |
 
@@ -171,9 +181,9 @@ Mỗi điều kiện trả về một trong ba trạng thái: bật (qua mức "
 
 | Điều kiện | Khoá | Bật / tắt (mặc định trong `config/alerts.ts`) | Không đánh giá khi |
 |---|---|---|---|
-| Vietcombank gần trần | `vcb:ceiling` | cách trần (tỷ giá trung tâm × 1,05) < 2% / ≥ 2,5% | Giá Vietcombank cũ hơn 3 ngày |
-| Chênh lệch SJC | `sjc:up`, `sjc:down` | đổi so với ngày có giá trước đó ≥ 3 / < 1,5 triệu ₫/lượng (cùng cách tính với biểu đồ trang Việt Nam) | Hôm nay (giờ Hà Nội) chưa có giá |
+| Vietcombank gần trần | `vcb:ceiling` | cách trần (tỷ giá trung tâm × 1,05) < 2% / ≥ 2,5% | Giá Vietcombank cũ hơn 3 ngày, hoặc tỷ giá trung tâm cũ hơn 7 ngày (từ 2026-12-01) |
+| Chênh lệch SJC | `sjc:up`, `sjc:down` | đổi trong 24 giờ ≥ 3 / < 1,5 triệu ₫/lượng, so `calc:SJC_PREMIUM` (chênh lệch tính lúc đọc giá SJC, với giá vàng thế giới cùng lúc, LLDD 02 §7.2) với điểm gần nhất cách đó 24 giờ (± 3 giờ). Trước 2026-12-01 so ngày Hà Nội với giá đóng cửa New York: hôm qua dùng giá thế giới còn chạy tới 05:00 sáng nay, sáng nay dùng lại chính giá đó, nên biến động giữa nửa đêm và trưa Hà Nội bị bỏ sót hoặc báo ngược | Điểm mới nhất cũ hơn 2 giờ, hoặc không có điểm nào quanh 24 giờ trước |
 | Polymarket | `pm:<id sự kiện>` | một kết quả đổi ≥ 15 / mọi kết quả < 10 điểm trong 24 giờ; chỉ `polymarket` (bỏ `polymarket_crypto`) | Danh sách lấy cách đây hơn 2 giờ |
-| Sự cố đám mây | `status:<dịch vụ>:<hash tiêu đề + vùng>` | sự cố đang mở có mức ≥ `statusMinImpact` (hoặc không rõ mức, như Azure) / sự cố không còn trong danh sách | Trang trạng thái không đọc được (`level = null`) hoặc lấy cách đây hơn 2 giờ |
+| Sự cố đám mây | `status:<dịch vụ>:<hash tiêu đề + giờ bắt đầu>` (đến 2026-11-30 là tiêu đề + vùng: nhà cung cấp thêm bớt vùng khi sự cố lan ra, mỗi lần đổi là gửi lại) | sự cố đang mở có mức ≥ `statusMinImpact` (hoặc không rõ mức, như Azure) / sự cố không còn trong danh sách | Trang trạng thái không đọc được (`level = null`) hoặc lấy cách đây hơn 2 giờ |
 
 Lần chạy đầu (chưa có trạng thái) gửi một tin "Đã bật cảnh báo" kèm quy tắc và các điều kiện đang bật, đặt `cursor` bằng `MAX(changes.id)` để không gửi lại nhật ký cũ. Nhiều cảnh báo trong một lần chạy gộp thành một tin, tách tin khi dài quá 3.800 ký tự. Muốn gửi lại tin "Đã bật" thì xoá khoá `alerts:state` trong `kv`.

@@ -74,8 +74,12 @@ export const VN_MARKET_HOLIDAYS: string[] = [
   "2027-04-30", "2027-05-03",
   "2027-09-02", "2027-09-03",
 ];
-/** The Statistics Office publishes the month's economic data on the 6th of the next month (Decree 62/2024). */
-export const GSO_RELEASE_DAY = 6;
+/**
+ * Day of the next month the Statistics Office publishes a month's economic data. It was the 6th (Decree 62/2024)
+ * through the February 2026 report (out 6 March); every report since went out on the 3rd, the first quarter's on
+ * 4 April (publication dates stored by `nso`, checked 2026-12-01). Check again when a report is late.
+ */
+export const GSO_RELEASE_DAY = 3;
 
 // Indices besides the VN-Index (lib/sources/vnstocks.ts): series id, SSI iBoard
 // index id (live level), VNDirect code (daily history).
@@ -97,6 +101,11 @@ export const VN_FOREIGN = { net: "vnd:FOREIGN_NET:VNINDEX", buy: "vnd:FOREIGN_BU
 
 /** The State Bank's daily central USD/VND rate (lib/sources/sbvrate.ts); banks trade within ±VN_BAND of it. */
 export const VN_CENTRAL_RATE = "sbv:CENTRAL";
+/**
+ * The SJC bar's premium over world gold (COMEX × USD/VND, live quotes) at the time of each SJC price, million ₫ per
+ * lượng, stored hourly by `sjc`. The Telegram alert compares it with the same hour a day earlier.
+ */
+export const SJC_PREMIUM_ID = "calc:SJC_PREMIUM";
 export const VN_BAND = 0.05;
 
 /** Average interbank VND rates by tenor (lib/sources/ibrate.ts), % a year. */

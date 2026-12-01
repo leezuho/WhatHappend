@@ -20,7 +20,7 @@ interface Props {
   /** Market price: the history line takes the trend color of the range shown. */
   price?: boolean;
   locale: "vi" | "en";
-  labels: { pin: string; unpin: string; open: string; loading: string; close: string; table: string; chart: string; note: string; ranges: Record<string, string> };
+  labels: { pin: string; unpin: string; open: string; loading: string; close: string; table: string; chart: string; note: string; billionUsd: string; ranges: Record<string, string> };
   children: ReactNode;
 }
 
@@ -55,7 +55,7 @@ export function TileDetail({ seriesKey, name, explain, note, sources, unit, digi
 
   const scale = unit === "K" ? 1e-3 : unit === "$T" ? 1e-6 : 1;
   const color = (price && points && trendColor(points.map((p) => p.value))) || "var(--s1)";
-  const suffix = unit === "K" ? "K" : unit === "$T" ? "T" : unit === "$B" ? (locale === "vi" ? " tỷ $" : "B") : unit === "%" ? "%" : unit === "bp" ? " bp" : "";
+  const suffix = unit === "K" ? "K" : unit === "$T" ? "T" : unit === "$B" ? labels.billionUsd : unit === "%" ? "%" : unit === "bp" ? " bp" : "";
 
   return (
     <>

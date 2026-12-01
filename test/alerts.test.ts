@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SERIES } from "@/config/series";
-import { VN_CENTRAL_RATE } from "@/config/vietnam";
+import { SJC_PREMIUM_ID, VN_CENTRAL_RATE } from "@/config/vietnam";
 import { openDb } from "@/lib/db";
 import {
   ALERTS_STATE_KEY,
@@ -72,16 +72,14 @@ test("vcbCheck: on under 2% from the ceiling, off from 2.5%, in between holds; s
   assert.equal(at(25800, NOW - 4 * DAY), undefined);
 });
 
-test("sjcCheck: today's premium against the previous day's; needs a price today", () => {
+test("sjcCheck: the premium against the same hour a day earlier; needs a current one", () => {
   const db = openDb(":memory:");
-  const d0 = Date.UTC(2026, 10, 10);
-  const d1 = Date.UTC(2026, 10, 11);
-  upsertSeries(db, SERIES.gold.id, "yahoo", [{ ts: d0, value: 4000 }, { ts: d1, value: 4000 }]);
-  upsertSeries(db, SERIES.usdvnd.id, "yahoo", [{ ts: d0, value: 26000 }, { ts: d1, value: 26000 }]);
-  // World gold ≈ 125.4 million ₫/lượng both days.
-  upsertSeries(db, SERIES.sjcGold.id, "sjc", [{ ts: d0 + 3 * H, value: 140e6 }]);
-  assert.equal(sjcCheck(db, NOW, "vi"), null);
-  upsertSeries(db, SERIES.sjcGold.id, "sjc", [{ ts: d1 + 3 * H, value: 144e6 }]);
+  const hour = Math.floor(NOW / H) * H;
+  const premium = (ts: number, value: number) => upsertSeries(db, SJC_PREMIUM_ID, "sjc", [{ ts, value }]);
+  premium(hour - DAY, 14);
+  assert.equal(sjcCheck(db, NOW, "vi"), null, "nothing current");
+  premium(hour, 18);
+  upsertSeries(db, SERIES.sjcGold.id, "sjc", [{ ts: hour, value: 144e6 }]);
   const g = sjcCheck(db, NOW, "vi")!;
   assert.deepEqual(
     g.checks.map((c) => [c.key, c.state]),
@@ -90,14 +88,19 @@ test("sjcCheck: today's premium against the previous day's; needs a price today"
       ["sjc:down", "off"],
     ],
   );
-  assert.match(g.checks[0].html!, /tăng 4,0 triệu ₫\/lượng so với ngày 10\/11/);
-  upsertSeries(db, SERIES.sjcGold.id, "sjc", [{ ts: d1 + 4 * H, value: 142e6 }]);
+  assert.match(g.checks[0].html!, /tăng 4,0 triệu ₫\/lượng trong 24 giờ, từ 14,0 lên 18,0 triệu \(SJC bán 144,0, thế giới quy đổi 126,0\)/);
+  premium(hour, 16);
   assert.equal(sjcCheck(db, NOW, "vi")!.checks[0].state, "hold");
-  upsertSeries(db, SERIES.sjcGold.id, "sjc", [{ ts: d1 + 5 * H, value: 139e6 }]);
+  premium(hour, 13);
   assert.deepEqual(sjcCheck(db, NOW, "en")!.checks.map((c) => [c.key, c.state]), [
     ["sjc:down", "off"],
     ["sjc:up", "off"],
   ]);
+  // No reading near 24 hours earlier: not evaluated.
+  db.exec(`DELETE FROM observations WHERE series_id = '${SJC_PREMIUM_ID}' AND ts < ${hour}`);
+  premium(hour - 30 * H, 10);
+  assert.equal(sjcCheck(db, NOW, "vi"), null);
+  assert.equal(sjcCheck(db, NOW + 3 * H, "vi"), null, "the last premium is too old");
 });
 
 test("polymarketCheck: a 15-point move in 24 hours; crypto ladders and stale lists ignored", () => {
@@ -259,7 +262,7 @@ test("telegram source: saves its state only after the messages went out", async 
     sent.push(JSON.parse(String(init.body)).text);
     return new Response(JSON.stringify({ ok: true }), { status: 200 });
   });
-  const ctx = { db, log: () => {} };
+  const ctx = { db, log: () => {}, note: () => {} };
   try {
     await assert.rejects(telegram.run(ctx), /chat not found/);
     assert.equal(db.prepare("SELECT 1 FROM kv WHERE key = ?").get(ALERTS_STATE_KEY), undefined);

@@ -8,7 +8,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 // See scripts/copy-maplibre-worker.mjs.
 if (typeof window !== "undefined") setWorkerUrl("/vendor/maplibre-gl-worker.mjs");
 import clsx from "clsx";
-import { useTheme } from "@/lib/use-theme";
+import { useMountedTheme } from "@/lib/use-theme";
 import type { MapEvent } from "@/lib/queries";
 import { STYLE, tuneLabels, WORLD } from "./map-style";
 
@@ -138,7 +138,9 @@ export function MapView({
   };
   locale: "vi" | "en";
 }) {
-  const theme = useTheme();
+  // Null until hydrated: the map is created with the real theme and projection, not the server's guess.
+  const mounted = useMountedTheme();
+  const theme = mounted ?? "light";
   const projection = useSyncExternalStore(subscribeProjection, readProjection, () => "globe" as const);
   const mapRef = useRef<MapRef>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -350,140 +352,142 @@ export function MapView({
               lastTouch.current = performance.now();
             }}
           >
-            <Map
-              ref={mapRef}
-              initialViewState={projection === "globe" ? { longitude: HOME.lng, latitude: HOME.lat, zoom: 1.3 } : { bounds: WORLD, fitBoundsOptions: { padding: 8 } }}
-              sky={{ "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 4, 1, 6, 0] }}
-              mapStyle={STYLE[theme]}
-              styleDiffing={false}
-              style={{ width: "100%", height: "100%" }}
-              interactiveLayerIds={["events", "news-points"]}
-              onLoad={(ev) => {
-                const map = ev.target;
-                const restyle = () => {
-                  tuneLabels(map, locale);
-                  trySetProjection(map, projectionRef.current);
-                };
-                restyle();
-                // A theme switch reloads the whole style (styleDiffing off), which resets labels and projection.
-                map.on("style.load", restyle);
-                framedFor.current = projectionRef.current;
-                frame(projectionRef.current, false);
-              }}
-              onMouseMove={onMove}
-              onMouseLeave={() => setHover(null)}
-              onClick={(ev) => {
-                const e = ev.features?.[0] && byId.get(String(ev.features[0].properties?.id));
-                if (e?.url) window.open(e.url, "_blank", "noopener");
-                else setSelected(null);
-              }}
-              cursor={hover ? "pointer" : "grab"}
-              attributionControl={{ compact: true }}
-              // Off on the flat map only: at construction it also clamps the globe's opening center to one world width.
-              renderWorldCopies={projection === "globe"}
-            >
-              <NavigationControl position="top-left" showCompass={false} />
-              <Source id="news" type="geojson" data={newsGeo}>
-                {/* Hotspots as soft lights: a blurred halo sized by article count, and a small core in a
-                    lighter (dark mode) or deeper (light mode) step of the same hue. Overlaps brighten, so
-                    density still reads as magnitude. (A heatmap layer squares off strong points on the globe.) */}
-                <Layer
-                  id="news-glow"
-                  type="circle"
-                  maxzoom={NEWS_POINTS_ZOOM + 1.5}
-                  paint={{
-                    "circle-color": colors.news,
-                    "circle-radius": [
-                      "interpolate",
-                      ["linear"],
-                      ["zoom"],
-                      0,
-                      ["interpolate", ["linear"], ["get", "sev"], 1, 8, 40, 20],
-                      NEWS_POINTS_ZOOM + 1,
-                      ["interpolate", ["linear"], ["get", "sev"], 1, 20, 40, 44],
-                    ],
-                    "circle-blur": 1,
-                    "circle-opacity": ["interpolate", ["linear"], ["zoom"], NEWS_POINTS_ZOOM, theme === "dark" ? 0.6 : 0.5, NEWS_POINTS_ZOOM + 1.5, 0],
-                    "circle-pitch-alignment": "map",
-                  }}
-                />
-                <Layer
-                  id="news-core"
-                  type="circle"
-                  maxzoom={NEWS_POINTS_ZOOM + 1}
-                  paint={{
-                    "circle-color": step(colors.news, theme === "dark" ? 0.5 : -0.3, 1),
-                    "circle-radius": ["interpolate", ["linear"], ["get", "sev"], 1, 1.2, 40, 2.5],
-                    "circle-opacity": ["interpolate", ["linear"], ["zoom"], NEWS_POINTS_ZOOM, 0.8, NEWS_POINTS_ZOOM + 1, 0],
-                    "circle-pitch-alignment": "map",
-                  }}
-                />
-                <Layer
-                  id="news-points"
-                  type="circle"
-                  minzoom={NEWS_POINTS_ZOOM}
-                  paint={{
-                    "circle-color": colors.news,
-                    "circle-radius": 5,
-                    "circle-opacity": ["interpolate", ["linear"], ["zoom"], NEWS_POINTS_ZOOM, 0, NEWS_POINTS_ZOOM + 1, 0.85],
-                    "circle-stroke-color": colors.surface,
-                    "circle-stroke-width": 1.5,
-                  }}
-                />
-              </Source>
-              <Source id="events" type="geojson" data={hazardGeo}>
-                <Layer
-                  id="events"
-                  type="circle"
-                  layout={{
-                    // Alerts and strong quakes draw on top of the weak ones they would otherwise hide under.
-                    "circle-sort-key": ["+", ["match", ["get", "level"], "red", 100, "orange", 50, 0], ["case", ["==", ["get", "group"], "quake"], ["get", "sev"], 0]],
-                  }}
-                  paint={{
-                    "circle-color": ["match", ["get", "group"], "quake", colors.quake, colors.hazard],
-                    "circle-radius": [
-                      "case",
-                      ["==", ["get", "group"], "quake"],
-                      ["interpolate", ["linear"], ["get", "sev"], 4.5, 4, 6, 7, 8, 13],
-                      ["==", ["get", "level"], "red"],
-                      9,
-                      ["==", ["get", "level"], "orange"],
-                      7,
-                      5,
-                    ],
-                    "circle-opacity": ageOpacity,
-                    "circle-stroke-opacity": ageOpacity,
-                    // Alert level rides on the ring, in the reserved status colors.
-                    "circle-stroke-color": ["match", ["get", "level"], "red", colors.critical, "orange", colors.serious, colors.surface],
-                    "circle-stroke-width": ["match", ["get", "level"], "red", 2.5, "orange", 2.5, 1.5],
-                  }}
-                />
-              </Source>
-              {/* The few events worth a glance pulse; hidden on the far side of the globe. */}
-              {alerts.map((e) => (
-                <Marker key={e.id} longitude={e.lng} latitude={e.lat} anchor="center" opacityWhenCovered={0} style={{ pointerEvents: "none" }}>
-                  <span aria-hidden className={clsx("map-pulse", selected?.id === e.id && "is-selected")} style={{ ["--pulse" as string]: ringOf(e) }} />
-                </Marker>
-              ))}
-              {popup && (
-                <Popup longitude={popup.lng} latitude={popup.lat} closeButton={false} closeOnClick={false} offset={12} maxWidth="280px">
-                  <div className="flex items-start gap-2 text-xs">
-                    <span
-                      aria-hidden
-                      className="mt-1 inline-block size-2 shrink-0 rounded-full"
-                      style={{ background: `var(${GROUP_COLOR[popup.group]})` }}
-                    />
-                    <div className="min-w-0">
-                      <div className="font-semibold text-ink">{popup.title}</div>
-                      <div className="flex flex-wrap gap-x-2 text-muted">
-                        {(popup.level === "red" || popup.level === "orange") && <span className="font-medium text-ink-2">{labels.levels[popup.level]}</span>}
-                        <span className="tabular">{fmt.format(popup.ts)}</span>
+            {mounted && (
+              <Map
+                ref={mapRef}
+                initialViewState={projection === "globe" ? { longitude: HOME.lng, latitude: HOME.lat, zoom: 1.3 } : { bounds: WORLD, fitBoundsOptions: { padding: 8 } }}
+                sky={{ "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 4, 1, 6, 0] }}
+                mapStyle={STYLE[theme]}
+                styleDiffing={false}
+                style={{ width: "100%", height: "100%" }}
+                interactiveLayerIds={["events", "news-points"]}
+                onLoad={(ev) => {
+                  const map = ev.target;
+                  const restyle = () => {
+                    tuneLabels(map, locale);
+                    trySetProjection(map, projectionRef.current);
+                  };
+                  restyle();
+                  // A theme switch reloads the whole style (styleDiffing off), which resets labels and projection.
+                  map.on("style.load", restyle);
+                  framedFor.current = projectionRef.current;
+                  frame(projectionRef.current, false);
+                }}
+                onMouseMove={onMove}
+                onMouseLeave={() => setHover(null)}
+                onClick={(ev) => {
+                  const e = ev.features?.[0] && byId.get(String(ev.features[0].properties?.id));
+                  if (e?.url) window.open(e.url, "_blank", "noopener");
+                  else setSelected(null);
+                }}
+                cursor={hover ? "pointer" : "grab"}
+                attributionControl={{ compact: true }}
+                // Off on the flat map only: at construction it also clamps the globe's opening center to one world width.
+                renderWorldCopies={projection === "globe"}
+              >
+                <NavigationControl position="top-left" showCompass={false} />
+                <Source id="news" type="geojson" data={newsGeo}>
+                  {/* Hotspots as soft lights: a blurred halo sized by article count, and a small core in a
+                      lighter (dark mode) or deeper (light mode) step of the same hue. Overlaps brighten, so
+                      density still reads as magnitude. (A heatmap layer squares off strong points on the globe.) */}
+                  <Layer
+                    id="news-glow"
+                    type="circle"
+                    maxzoom={NEWS_POINTS_ZOOM + 1.5}
+                    paint={{
+                      "circle-color": colors.news,
+                      "circle-radius": [
+                        "interpolate",
+                        ["linear"],
+                        ["zoom"],
+                        0,
+                        ["interpolate", ["linear"], ["get", "sev"], 1, 8, 40, 20],
+                        NEWS_POINTS_ZOOM + 1,
+                        ["interpolate", ["linear"], ["get", "sev"], 1, 20, 40, 44],
+                      ],
+                      "circle-blur": 1,
+                      "circle-opacity": ["interpolate", ["linear"], ["zoom"], NEWS_POINTS_ZOOM, theme === "dark" ? 0.6 : 0.5, NEWS_POINTS_ZOOM + 1.5, 0],
+                      "circle-pitch-alignment": "map",
+                    }}
+                  />
+                  <Layer
+                    id="news-core"
+                    type="circle"
+                    maxzoom={NEWS_POINTS_ZOOM + 1}
+                    paint={{
+                      "circle-color": step(colors.news, theme === "dark" ? 0.5 : -0.3, 1),
+                      "circle-radius": ["interpolate", ["linear"], ["get", "sev"], 1, 1.2, 40, 2.5],
+                      "circle-opacity": ["interpolate", ["linear"], ["zoom"], NEWS_POINTS_ZOOM, 0.8, NEWS_POINTS_ZOOM + 1, 0],
+                      "circle-pitch-alignment": "map",
+                    }}
+                  />
+                  <Layer
+                    id="news-points"
+                    type="circle"
+                    minzoom={NEWS_POINTS_ZOOM}
+                    paint={{
+                      "circle-color": colors.news,
+                      "circle-radius": 5,
+                      "circle-opacity": ["interpolate", ["linear"], ["zoom"], NEWS_POINTS_ZOOM, 0, NEWS_POINTS_ZOOM + 1, 0.85],
+                      "circle-stroke-color": colors.surface,
+                      "circle-stroke-width": 1.5,
+                    }}
+                  />
+                </Source>
+                <Source id="events" type="geojson" data={hazardGeo}>
+                  <Layer
+                    id="events"
+                    type="circle"
+                    layout={{
+                      // Alerts and strong quakes draw on top of the weak ones they would otherwise hide under.
+                      "circle-sort-key": ["+", ["match", ["get", "level"], "red", 100, "orange", 50, 0], ["case", ["==", ["get", "group"], "quake"], ["get", "sev"], 0]],
+                    }}
+                    paint={{
+                      "circle-color": ["match", ["get", "group"], "quake", colors.quake, colors.hazard],
+                      "circle-radius": [
+                        "case",
+                        ["==", ["get", "group"], "quake"],
+                        ["interpolate", ["linear"], ["get", "sev"], 4.5, 4, 6, 7, 8, 13],
+                        ["==", ["get", "level"], "red"],
+                        9,
+                        ["==", ["get", "level"], "orange"],
+                        7,
+                        5,
+                      ],
+                      "circle-opacity": ageOpacity,
+                      "circle-stroke-opacity": ageOpacity,
+                      // Alert level rides on the ring, in the reserved status colors.
+                      "circle-stroke-color": ["match", ["get", "level"], "red", colors.critical, "orange", colors.serious, colors.surface],
+                      "circle-stroke-width": ["match", ["get", "level"], "red", 2.5, "orange", 2.5, 1.5],
+                    }}
+                  />
+                </Source>
+                {/* The few events worth a glance pulse; hidden on the far side of the globe. */}
+                {alerts.map((e) => (
+                  <Marker key={e.id} longitude={e.lng} latitude={e.lat} anchor="center" opacityWhenCovered={0} style={{ pointerEvents: "none" }}>
+                    <span aria-hidden className={clsx("map-pulse", selected?.id === e.id && "is-selected")} style={{ ["--pulse" as string]: ringOf(e) }} />
+                  </Marker>
+                ))}
+                {popup && (
+                  <Popup longitude={popup.lng} latitude={popup.lat} closeButton={false} closeOnClick={false} offset={12} maxWidth="280px">
+                    <div className="flex items-start gap-2 text-xs">
+                      <span
+                        aria-hidden
+                        className="mt-1 inline-block size-2 shrink-0 rounded-full"
+                        style={{ background: `var(${GROUP_COLOR[popup.group]})` }}
+                      />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-ink">{popup.title}</div>
+                        <div className="flex flex-wrap gap-x-2 text-muted">
+                          {(popup.level === "red" || popup.level === "orange") && <span className="font-medium text-ink-2">{labels.levels[popup.level]}</span>}
+                          <span className="tabular">{fmt.format(popup.ts)}</span>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </Popup>
-              )}
-            </Map>
+                  </Popup>
+                )}
+              </Map>
+            )}
           </div>
         )}
 

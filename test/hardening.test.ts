@@ -1,0 +1,200 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { SERIES } from "@/config/series";
+import { openDb } from "@/lib/db";
+import { calendarRunway } from "@/lib/data/calendar";
+import { logChanges, stateOf, type Change, type Observed } from "@/lib/data/changes";
+import { statusChecks } from "@/lib/data/alerts";
+import { lastPerDay, tileOf } from "@/lib/data/series";
+import { lastStatuses, statusOf } from "@/lib/data/themes";
+import type { ServiceStatus } from "@/lib/sources/cloudstatus";
+import { eventTs } from "@/lib/sources/gdacs";
+import { runSource } from "@/lib/sources/runner";
+import { mergeGold, type GoldQuote } from "@/lib/sources/sjc";
+import { nonEmpty, replaceItems, upsertSeries } from "@/lib/sources/store";
+import type { Source } from "@/lib/sources/types";
+import { quoteFromBars, requestedSymbol, sessionBars } from "@/lib/sources/yahoo";
+
+// Fixes from the TODO list of the 2026-11-30 code review, done on 2026-12-01.
+
+const H = 3_600_000;
+const DAY = 24 * H;
+
+// ---------------------------------------------------------------- runner notes
+
+test("runSource: a good run's notes are stored in source_status.error while ok stays 1", async () => {
+  const db = openDb(":memory:");
+  const source = (notes: string[]): Source => ({
+    id: "fred",
+    intervalMs: H,
+    async run({ note }) {
+      for (const n of notes) note(n);
+      return 3;
+    },
+  });
+  const r = await runSource(source(["missing 2 of 62: SP500, DFF"]), db, () => {});
+  assert.deepEqual([r.ok, r.error], [true, "missing 2 of 62: SP500, DFF"]);
+  const row = db.prepare("SELECT ok, error, last_ok FROM source_status WHERE source = 'fred'").get() as { ok: number; error: string | null; last_ok: number };
+  assert.deepEqual([row.ok, row.error], [1, "missing 2 of 62: SP500, DFF"]);
+  await runSource(source([]), db, () => {});
+  const clean = db.prepare("SELECT ok, error FROM source_status WHERE source = 'fred'").get() as { ok: number; error: string | null };
+  assert.deepEqual([clean.ok, clean.error], [1, null], "a clean run clears the note");
+});
+
+test("nonEmpty: an empty answer from a feed that always has entries fails instead of emptying the list", () => {
+  assert.deepEqual(nonEmpty([1], "x"), [1]);
+  assert.throws(() => nonEmpty([], "HN front page"), /HN front page: empty list; kept the previous one/);
+});
+
+// ---------------------------------------------------------------- gold
+
+test("mergeGold: the PNJ fallback is laid over the stored list; a full list replaces it; old rows go after a day", () => {
+  const now = Date.UTC(2026, 10, 30, 10);
+  const q = (code: string, at: number, source = "vang.today"): GoldQuote => ({ code, name: code, buy: 1, sell: 2, changeSell: null, source, at });
+  const old = [q("SJL1L10", now - 2 * H), q("SJ9999", now - 2 * H), q("DOHNL", now - 2 * H), q("BTSJC", now - 30 * H)];
+  const pnj = [q("SJL1L10", now, "PNJ"), q("PNJ24K", now, "PNJ")];
+  assert.deepEqual(
+    mergeGold(pnj, old, true, now).map((g) => [g.code, g.source]),
+    [
+      ["SJL1L10", "PNJ"],
+      ["PNJ24K", "PNJ"],
+      ["SJ9999", "vang.today"],
+      ["DOHNL", "vang.today"],
+    ],
+    "BTSJC is over a day old",
+  );
+  const full = old.map((g) => ({ ...g, at: now }));
+  assert.deepEqual(mergeGold(full, pnj, false, now), full, "the main source replaces the list (PNJ24K drops out)");
+  assert.equal(mergeGold(pnj, [{ ...old[1], at: undefined }], true, now).length, 2, "rows stored before `at` existed are not kept");
+});
+
+test("intraday series: SJC gold read as the last price of each Hanoi day", () => {
+  const db = openDb(":memory:");
+  const day = Date.UTC(2026, 10, 30); // 07:00 in Hanoi
+  const pts = [
+    { ts: day - 2 * H, value: 150e6 }, // 05:00 Hanoi, 30 Nov
+    { ts: day + 2 * H, value: 152e6 }, // 09:00 Hanoi, 30 Nov
+    { ts: day + 10 * H, value: 153e6 }, // 17:00 Hanoi, 30 Nov
+    { ts: day + 18 * H, value: 153e6 }, // 01:00 Hanoi, 1 Dec
+    { ts: day + 20 * H, value: 151.47e6 }, // 03:00 Hanoi, 1 Dec
+  ];
+  assert.deepEqual(lastPerDay(pts), [
+    { ts: day, value: 153e6 },
+    { ts: day + DAY, value: 151.47e6 },
+  ]);
+  upsertSeries(db, SERIES.sjcGold.id, "sjc", pts);
+  const t = tileOf(db, "sjcGold", day + 21 * H)!;
+  assert.equal(t.value, 151.47);
+  assert.ok(Math.abs(t.changePct! - -1) < 1e-9, "against yesterday's last price, not the hour before");
+  assert.equal(t.spark.length, 2);
+});
+
+// ---------------------------------------------------------------- yahoo
+
+test("requestedSymbol: Yahoo's USD-prefixed alias maps back to the symbol asked for", () => {
+  const wanted = new Set(["INR=X", "USDVND=X", "^VIX"]);
+  assert.equal(requestedSymbol("INR=X", wanted), "INR=X");
+  assert.equal(requestedSymbol("USDINR=X", wanted), "INR=X");
+  assert.equal(requestedSymbol("USDVND=X", wanted), "USDVND=X", "asked for as such");
+  assert.equal(requestedSymbol("USDJPY=X", wanted), null, "not asked for");
+});
+
+test("sessionBars: weekend stubs dropped except for crypto; quoteFromBars from the last two closes", () => {
+  const bar = (iso: string, close: number | null) => ({ date: new Date(`${iso}T05:00:00Z`), close });
+  const bars = [bar("2026-11-20", 3515.4), bar("2026-11-22", 3610.7), bar("2026-11-23", 3651.4), bar("2026-11-24", null), bar("2026-11-25", 0)];
+  const day = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+  assert.deepEqual(sessionBars(bars, "America/New_York", false), [
+    { ts: day("2026-11-20"), value: 3515.4 },
+    { ts: day("2026-11-23"), value: 3651.4 },
+  ]);
+  assert.equal(sessionBars(bars, "UTC", true).length, 3, "crypto keeps Sunday");
+  const q = quoteFromBars("yahoo:KC=F", [
+    { ts: day("2026-11-26"), value: 275 },
+    { ts: day("2026-11-27"), value: 280.5 },
+  ])!;
+  assert.deepEqual([q.price, q.change, q.ts, q.marketState], [280.5, 5.5, day("2026-11-27"), "CLOSED"]);
+  assert.ok(Math.abs(q.changePct! - 2) < 1e-9);
+  assert.equal(quoteFromBars("x", []), null);
+});
+
+// ---------------------------------------------------------------- events
+
+test("eventTs: an event's latest episode, not its start; a future end date is ignored", () => {
+  const now = Date.UTC(2026, 10, 30, 6);
+  assert.equal(eventTs("2022-09-21T00:00:00", "2026-11-28T00:00:00", now), Date.UTC(2026, 10, 28));
+  assert.equal(eventTs("2026-11-29T00:00:00", "2027-01-15T00:00:00", now), Date.UTC(2026, 10, 29));
+  assert.equal(eventTs("2026-11-29T06:00:00", null, now), Date.UTC(2026, 10, 29, 6));
+  assert.equal(eventTs(null, null, now), now);
+});
+
+// ---------------------------------------------------------------- themes and the change log
+
+test("statusOf: a theme heats at +0.5 and stays heating until it falls under +0.35", () => {
+  assert.equal(statusOf(0.45), "steady");
+  assert.equal(statusOf(0.45, "heating"), "heating");
+  assert.equal(statusOf(0.34, "heating"), "steady");
+  assert.equal(statusOf(-0.4998, "cooling"), "cooling", "18 November 2026: energy no longer flips at −0.4998");
+  assert.equal(statusOf(-0.4998, "steady"), "steady");
+  assert.equal(statusOf(0.6, "cooling"), "heating");
+  assert.equal(statusOf(null, "heating"), "unknown");
+});
+
+test("lastStatuses: the theme statuses the worker saved on its last run", () => {
+  const db = openDb(":memory:");
+  assert.deepEqual(lastStatuses(db), {});
+  db.prepare("INSERT INTO kv (key, value, updated_at) VALUES ('changes:state', ?, 0)").run(JSON.stringify({ regime: "neutral", themes: { energy: "cooling" } }));
+  assert.deepEqual(lastStatuses(db), { energy: "cooling" });
+});
+
+test("stateOf: an unknown reading keeps the last known state, so neutral → unknown → risk-off is still a change", () => {
+  const o = (regime: Observed["regime"]["regime"], ai: Observed["themes"][string]["status"]): Observed => ({
+    regime: { regime, score: null },
+    themes: { ai: { status: ai, heat: null } },
+    alerts: {},
+    moves: {},
+    releases: {},
+    kev: {},
+  });
+  const first = stateOf(o("neutral", "cooling"));
+  const second = stateOf(o("unknown", "unknown"), first);
+  assert.deepEqual([second.regime, second.themes.ai], ["neutral", "cooling"]);
+  assert.deepEqual([stateOf(o("risk-off", "steady"), second).regime, stateOf(o("risk-off", "steady"), second).themes.ai], ["risk-off", "steady"]);
+});
+
+test("logChanges: a theme is compared with its own latest row, so A → B → A → B within a day ends on B", () => {
+  const db = openDb(":memory:");
+  const now = Date.UTC(2026, 10, 18, 3);
+  const theme = (from: "steady" | "cooling", to: "steady" | "cooling"): Change => ({ key: `energy:${to}`, data: { kind: "theme", id: "energy", from, to, heat: null } });
+  assert.equal(logChanges(db, [theme("steady", "cooling")], now), 1);
+  assert.equal(logChanges(db, [theme("cooling", "cooling")], now + H), 0, "same state again: a repeat");
+  assert.equal(logChanges(db, [theme("cooling", "steady")], now + 2 * H), 1);
+  assert.equal(logChanges(db, [theme("steady", "cooling")], now + 3 * H), 1, "used to be dropped as a repeat of the first row");
+  const regime = (to: "neutral" | "risk-off"): Change => ({ key: to, data: { kind: "regime", from: to === "neutral" ? "risk-off" : "neutral", to, score: null } });
+  assert.equal(logChanges(db, [regime("risk-off")], now), 1);
+  assert.equal(logChanges(db, [regime("neutral")], now + H), 1);
+  assert.equal(logChanges(db, [regime("risk-off")], now + 2 * H), 1);
+  assert.equal(logChanges(db, [regime("risk-off")], now + 3 * H), 0);
+});
+
+// ---------------------------------------------------------------- calendars, alerts
+
+test("calendarRunway: a hand-kept list ending within the window is named with its file", () => {
+  const lines = calendarRunway(Date.UTC(2026, 10, 30));
+  assert.ok(lines.some((l) => /^Bank Indonesia meetings end 2026-12-16 \(config\/central-banks\.ts\)$/.test(l)), lines.join("\n"));
+  assert.ok(!lines.some((l) => l.startsWith("ECB")), "the ECB's list runs through 2027");
+  assert.ok(calendarRunway(Date.UTC(2027, 10, 15)).some((l) => /Vietnam market holidays end with 2027/.test(l)));
+});
+
+test("statusChecks: an incident keeps its key when its regions change", () => {
+  const db = openDb(":memory:");
+  const now = Date.now();
+  const page = (where: string): ServiceStatus => ({
+    level: "major",
+    description: null,
+    incidents: [{ title: "EC2 outage", impact: "major", status: null, since: now - 5 * H, where, url: null }],
+  });
+  replaceItems(db, "status", [{ id: "aws", title: "aws", data: page("Bahrain") }]);
+  const before = statusChecks(db, now, "en")[0].checks[0].key;
+  replaceItems(db, "status", [{ id: "aws", title: "aws", data: page("Bahrain, UAE") }]);
+  assert.equal(statusChecks(db, now, "en")[0].checks[0].key, before);
+});

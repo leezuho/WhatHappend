@@ -9,6 +9,11 @@ import type { Source } from "./types";
 
 const URL = "https://www.matteoiacoviello.com/gpr_files/data_gpr_daily_recent.xls";
 const KEEP = 3 * 365 * 24 * 3600_000;
+/**
+ * The authors post the daily file about once a week (on 2026-11-30 its last day was 23 November). Two weeks without a
+ * new day means the file stopped updating or moved, and the panel should say the number is old.
+ */
+const MAX_LAG_DAYS = 14;
 
 export const gpr: Source = {
   id: "gpr",
@@ -29,6 +34,9 @@ export const gpr: Source = {
       if (typeof r.GPRD_MA7 === "number") ma7.push({ ts, value: r.GPRD_MA7 });
     }
     if (!daily.length) throw new Error("no GPRD rows found (sheet layout changed?)");
-    return upsertSeries(db, "gpr:GPRD", "gpr", daily) + upsertSeries(db, "gpr:GPRD_MA7", "gpr", ma7);
+    const written = upsertSeries(db, "gpr:GPRD", "gpr", daily) + upsertSeries(db, "gpr:GPRD_MA7", "gpr", ma7);
+    const newest = Math.max(...daily.map((p) => p.ts));
+    if (Date.now() - newest > MAX_LAG_DAYS * 24 * 3600_000) throw new Error(`daily GPR stops at ${new Date(newest).toISOString().slice(0, 10)}`);
+    return written;
   },
 };

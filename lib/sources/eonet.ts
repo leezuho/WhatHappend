@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SOURCE_META } from "@/config/sources";
 import { fetchJson } from "./http";
-import { replaceEvents, type EventRow } from "./store";
+import { nonEmpty, replaceEvents, type EventRow } from "./store";
 import type { Source } from "./types";
 
 // NASA EONET open natural events. Storms carry a track of points; we plot the
@@ -59,6 +59,6 @@ export const eonet: Source = {
         },
       ];
     });
-    return replaceEvents(db, "eonet", events);
+    return replaceEvents(db, "eonet", nonEmpty(events, "EONET open events"));
   },
 };

@@ -125,7 +125,7 @@ Index: `events_ts (ts DESC)`.
 |---|---|---|
 | `source` | TEXT PK | Id nguồn (`SourceId`) |
 | `ok` | INTEGER NOT NULL | 1 nếu lần chạy gần nhất thành công |
-| `error` | TEXT | Lỗi của lần gần nhất (tối đa 500 ký tự) |
+| `error` | TEXT | Lỗi của lần gần nhất (tối đa 500 ký tự). Từ 2026-12-01, với `ok = 1` là ghi chú của lần chạy tốt nhưng thiếu một phần (series lỗi, dùng nguồn dự phòng; LLDD 03 §2.2), `NULL` khi đủ |
 | `count` | INTEGER | Số bản ghi lần gần nhất |
 | `last_run` | INTEGER NOT NULL | Lần chạy gần nhất, thành công hay lỗi |
 | `last_ok` | INTEGER | Lần thành công gần nhất. Giữ nguyên giá trị cũ khi chạy lỗi (`COALESCE`) |
@@ -188,7 +188,7 @@ Chỉ mục `changes_at (at DESC)` và `changes_key (kind, key, at)`. Ghi bởi 
 | Series từ FRED | `fred:<series id>` | `fred:DGS10`, `fred:T10Y2Y` |
 | Series từ nguồn khác | `<prefix>:<mã>` | `vn:VNINDEX`, `bis:US`, `imf:PCPIPCH:VNM`, `imf:CPI_M:JPN`, `sbv:REFI`, `wb:GDP:VNM`, `cnbc:ID10Y-ID`, `ibge:UNE:BRA`, `mospi:UNE:IND`, `nso:CPI_YOY` (số tháng của Cục Thống kê, AI trích, LLDD 02 §7.6), `gpr:GPRD`, `gpr:C:ISR` (GPR theo nước), `portwatch:chokepoint6` (`:tanker`), `nyfed:GSCPI`, `noaa:co2`, `giss:global`, `goldvn:SJL1L10:sell`, `vcb:USD:sell` |
 | Series theo chỉ số × quốc gia | `<nguồn>:<chỉ số>:<mã vùng>` | `oecd:CLI:USA`, `oecd:CPI:EA20`, `oecd:BCI:DEU`, `imf:LUR:JPN`, `imf:NGDP_RPCH:WEOWORLD` (nhóm IMF), `bis:REER:DE`, `bis:GAP:XM`. Tháng và quý lưu ở ngày đầu kỳ; năm ở 1/1 |
-| Series dẫn xuất | `calc:<tên>` | `calc:GLOBAL_LIQ`, `calc:NETLIQ_US`, `calc:RECPROB_US` (ghi bởi `fred`, xem LLDD 02 §2.2) |
+| Series dẫn xuất | `calc:<tên>` | `calc:GLOBAL_LIQ`, `calc:NETLIQ_US`, `calc:RECPROB_US` (ghi bởi `fred`, xem LLDD 02 §2.2); `calc:SJC_PREMIUM` (chênh lệch vàng SJC so với thế giới mỗi giờ, ghi bởi `sjc`, LLDD 02 §7.2) |
 | Event | `<source>:<id gốc>` | `usgs:us7000abcd` |
 | Article | `hashId(url chuẩn hóa)` | `3f9a0c…` (16 hex) |
 
@@ -220,4 +220,6 @@ SELECT * FROM articles WHERE region = :region ORDER BY published_at DESC LIMIT 3
 
 -- Nguồn đang lỗi
 SELECT source, error, datetime(last_run/1000,'unixepoch') FROM source_status WHERE ok = 0;
+-- Chạy được nhưng thiếu một phần:
+SELECT source, error FROM source_status WHERE ok = 1 AND error IS NOT NULL;
 ```

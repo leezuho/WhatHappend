@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SOURCE_META } from "@/config/sources";
 import { fetchJson } from "./http";
-import { replaceItems } from "./store";
+import { nonEmpty, replaceItems } from "./store";
 import type { Source } from "./types";
 
 // Most-read Wikipedia articles yesterday (UTC) in English and Vietnamese: a
@@ -92,7 +92,8 @@ export const wikipedia: Source = {
     let written = 0;
     for (const project of ["en", "vi"] as const) {
       const { day, articles } = await latestTop(project);
-      let keep = articles.filter((a) => isArticle(a.article));
+      // The spike filter below may leave nothing on a quiet day; the ranking itself never is empty.
+      let keep = nonEmpty(articles.filter((a) => isArticle(a.article)), `${project} Wikipedia top list`);
       if (SPIKE_ONLY[project]) {
         // Wikimedia skips the odd day (vi had no ranking for 2026-11-06); spikesOnly needs at least one.
         const earlier = await Promise.all(

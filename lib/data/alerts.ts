@@ -3,15 +3,15 @@ import type { DatabaseSync } from "node:sqlite";
 import { ALERTS } from "@/config/alerts";
 import { SERIES } from "@/config/series";
 import { STATUS_SERVICES } from "@/config/tech";
-import { VN_BAND, VN_CENTRAL_RATE } from "@/config/vietnam";
+import { SJC_PREMIUM_ID, VN_BAND, VN_CENTRAL_RATE } from "@/config/vietnam";
 import { fmtNumber, fmtSigned } from "@/lib/format";
-import { getDict, intlLocale, type Locale } from "@/lib/i18n";
+import { getDict, type Locale } from "@/lib/i18n";
 import type { Impact, ServiceStatus } from "@/lib/sources/cloudstatus";
 import type { Outcome } from "@/lib/sources/polymarket";
 import type { Regime } from "@/lib/signals/risk-regime";
 import type { ChangeData } from "./changes";
 import { getPoints } from "./series";
-import { goldPremiumHistory, hanoiDay } from "./vietnam";
+
 
 // Telegram alerts (TODO P1, BR-26, LLDD 03): what the worker sends to the
 // phone. Two kinds:
@@ -35,6 +35,13 @@ const EVENT_MAX_AGE = 12 * HOUR;
 const ITEMS_FRESH = 2 * HOUR;
 /** Vietcombank's rate is fetched hourly; older than this it says nothing about today. */
 const VCB_FRESH = 3 * DAY;
+/**
+ * The State Bank sets its central rate every business day; a ceiling from a rate older than this (the source broke,
+ * a long holiday aside) is not the ceiling that applies.
+ */
+const CENTRAL_FRESH = 7 * DAY;
+/** The SJC premium a day earlier is looked for this far either side of 24 hours (the source runs half-hourly). */
+const PREMIUM_DAY_SLACK = 3 * HOUR;
 /** A condition not evaluated for this long (its market left the list, a service is no longer watched) is forgotten. */
 const FORGET_AFTER = 3 * DAY;
 /** Telegram's limit is 4,096 characters a message; keep clear of it. */
@@ -87,7 +94,7 @@ const bold = (s: string) => `<b>${esc(s)}</b>`;
 
 /** Vietcombank's USD sell rate within ALERTS.vcbCeilingPct of the top of the State Bank's band. */
 export function vcbCheck(db: DatabaseSync, now: number, lang: Locale): CheckGroup | null {
-  const central = getPoints(db, VN_CENTRAL_RATE).at(-1);
+  const central = getPoints(db, VN_CENTRAL_RATE, now - CENTRAL_FRESH).at(-1);
   const vcb = getPoints(db, SERIES.vcbUsd.id, now - VCB_FRESH).at(-1);
   if (!central || !vcb) return null;
   const ceiling = Math.round(central.value * (1 + VN_BAND));
@@ -104,23 +111,34 @@ export function vcbCheck(db: DatabaseSync, now: number, lang: Locale): CheckGrou
   return { prefix: "vcb:", exhaustive: false, checks: [{ key: "vcb:ceiling", state, html }] };
 }
 
-/** The SJC bar's premium over world gold moved by ALERTS.sjcPremiumDay since the previous day with a price. */
+/**
+ * The SJC bar's premium over world gold moved by ALERTS.sjcPremiumDay in 24 hours, both ends priced at the same moment
+ * (SJC_PREMIUM_ID). Until 2026-12-01 it compared Hanoi days against New York closes: yesterday's premium used a world
+ * price that kept moving until 05:00 the next morning in Hanoi, and today's morning premium used that same price, so a
+ * move in world gold between midnight and noon in Hanoi was missed or read backwards.
+ */
 export function sjcCheck(db: DatabaseSync, now: number, lang: Locale): CheckGroup | null {
-  const rows = goldPremiumHistory(db, 15, now).filter((r) => r.premium !== null);
-  const cur = rows.at(-1);
-  const prev = rows.at(-2);
-  // Only today's premium is news; on a day without a price the condition stays as it was.
-  if (!cur || !prev || cur.ts !== hanoiDay(now)) return null;
-  const d = cur.premium! - prev.premium!;
+  const points = getPoints(db, SJC_PREMIUM_ID, now - 2 * DAY).filter((p) => p.ts <= now);
+  const cur = points.at(-1);
+  // Only a current premium is news; without one the condition stays as it was.
+  if (!cur || now - cur.ts > 2 * HOUR) return null;
+  const prev = points.filter((p) => Math.abs(cur.ts - DAY - p.ts) <= PREMIUM_DAY_SLACK).sort((a, b) => Math.abs(cur.ts - DAY - a.ts) - Math.abs(cur.ts - DAY - b.ts))[0];
+  if (!prev) return null;
+  const sjc = getPoints(db, SERIES.sjcGold.id, cur.ts).find((p) => p.ts === cur.ts);
+  const d = cur.value - prev.value;
   const { on, off } = ALERTS.sjcPremiumDay;
   const mag = Math.abs(d);
   const dir = d >= 0 ? "up" : "down";
-  const day = new Intl.DateTimeFormat(intlLocale(lang), { day: "numeric", month: "numeric", timeZone: "UTC" }).format(prev.ts);
   const n = (x: number) => fmtNumber(x, lang, 1);
+  const prices = sjc
+    ? lang === "vi"
+      ? ` (SJC bán ${n(sjc.value / 1e6)}, thế giới quy đổi ${n(sjc.value / 1e6 - cur.value)})`
+      : ` (SJC sells at ${n(sjc.value / 1e6)}, world gold ${n(sjc.value / 1e6 - cur.value)})`
+    : "";
   const html =
     lang === "vi"
-      ? `${bold("Vàng SJC")}: chênh lệch so với giá thế giới ${d >= 0 ? "tăng" : "giảm"} ${n(mag)} triệu ₫/lượng so với ngày ${day}, từ ${n(prev.premium!)} ${d >= 0 ? "lên" : "xuống"} ${n(cur.premium!)} triệu (SJC bán ${n(cur.sjc)}, thế giới quy đổi ${n(cur.world!)})`
-      :`${bold("SJC gold")}: premium over world gold ${d >= 0 ? "up" : "down"} ${n(mag)} million ₫/tael since ${day}, ${n(prev.premium!)} → ${n(cur.premium!)} million (SJC sells at ${n(cur.sjc)}, world gold ${n(cur.world!)})`;
+      ? `${bold("Vàng SJC")}: chênh lệch so với giá thế giới ${d >= 0 ? "tăng" : "giảm"} ${n(mag)} triệu ₫/lượng trong 24 giờ, từ ${n(prev.value)} ${d >= 0 ? "lên" : "xuống"} ${n(cur.value)} triệu${prices}`
+      : `${bold("SJC gold")}: premium over world gold ${d >= 0 ? "up" : "down"} ${n(mag)} million ₫/tael in 24 hours, ${n(prev.value)} → ${n(cur.value)} million${prices}`;
   return {
     prefix: "sjc:",
     exhaustive: false,
@@ -182,7 +200,9 @@ export function statusChecks(db: DatabaseSync, now: number, lang: Locale): Check
     const checks = (s.incidents ?? [])
       .filter((i) => i.impact === "unknown" || IMPACT_RANK[i.impact] >= min)
       .map((i): Check => {
-        const id = createHash("sha1").update(`${i.title}|${i.where ?? ""}`).digest("hex").slice(0, 12);
+        // Title and start, not the region: providers widen or narrow an incident's regions as it unfolds, and each
+        // change used to send it again.
+        const id = createHash("sha1").update(`${i.title}|${i.since ?? ""}`).digest("hex").slice(0, 12);
         const where = i.where ? ` (${esc(i.where)})` : "";
         const level = i.impact === "unknown" ? "" : `, ${esc(levels[i.impact].toLowerCase())}`;
         return {

@@ -85,7 +85,7 @@ function frozeSince(started: number, now: number): boolean {
   return lastBeat !== null && (lastWake > started || now - lastBeat >= FREEZE_GAP_MS);
 }
 
-/** Longest a run may take. The slowest real ones are the model calls, at most two eight-minute requests. */
+/** Longest a run may take. The slowest real ones are the model calls: up to five models in turn, each request cut at five minutes. */
 const RUN_DEADLINE_MS = 30 * 60_000;
 
 /** `run`, or an error once the deadline passes: a promise that never settles would keep its source from ever running again. */
@@ -101,9 +101,15 @@ export interface RunResult {
   id: string;
   ok: boolean;
   count: number;
+  /** Why the run failed, or, on a good run, its notes ("missing 2 of 62: SP500, DFF"). */
   error?: string;
   durationMs: number;
   skipped?: boolean;
+}
+
+/** Notes of a good run as stored in `source_status.error`, at most 500 characters. */
+export function noteText(notes: string[]): string | undefined {
+  return notes.length ? notes.join("; ").slice(0, 500) : undefined;
 }
 
 export async function runSource(source: Source, db: DatabaseSync, log = console.log): Promise<RunResult> {
@@ -112,10 +118,21 @@ export async function runSource(source: Source, db: DatabaseSync, log = console.
     return { id: source.id, ok: false, count: 0, error: `not configured: ${missing.join("; ")}`, durationMs: 0, skipped: true };
   }
   const started = Date.now();
+  const notes: string[] = [];
   let result: RunResult;
   try {
-    const count = await withDeadline(source.run({ db, log: (m) => log(`[${source.id}] ${m}`) }));
-    result = { id: source.id, ok: true, count, durationMs: Date.now() - started };
+    const tag = (m: string) => `[${source.id}] ${m}`;
+    const count = await withDeadline(
+      source.run({
+        db,
+        log: (m) => log(tag(m)),
+        note: (m) => {
+          notes.push(m);
+          log(tag(`note: ${m}`));
+        },
+      }),
+    );
+    result = { id: source.id, ok: true, count, error: noteText(notes), durationMs: Date.now() - started };
   } catch (err) {
     const error = errorText(err).slice(0, 500);
     // Cut short by the machine going to sleep: says nothing about the source, so nothing is recorded and it

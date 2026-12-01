@@ -15,6 +15,7 @@
     "updated": "Updated",
     "stale": "Stale",
     "sourceError": "Source error",
+    "partial": "Partial data",
     "panelError": "This panel could not be shown. The rest of the page is unaffected.",
     "retry": "Try again",
     "noData": "No data yet. Start the worker: npm run worker",
@@ -403,6 +404,7 @@
     }
   },
   "charts": {
+    "estimated": "Estimated: the source has no reading for the same month a year earlier (October 2025: no US CPI during the government shutdown), so that base is taken halfway between the months around it.",
     "today": "Latest",
     "monthAgo": "1 month ago",
     "yearAgo": "1 year ago",
@@ -757,6 +759,7 @@
     "value": "Matched value",
     "valueFmt": "₫{v} bn",
     "news": "VnExpress",
+    "goldAsOf": "Price as of {t} ({src}): the main source could not be read since, and the fallback does not carry this product.",
     "goldUnit": "Million VND per tael",
     "more": "Vietnam page →",
     "compare": "Compare with 15 major economies →",
@@ -1173,6 +1176,7 @@
   "prediction": {
     "fed": "Fed funds rate after the {date} meeting",
     "fedNote": "Kalshi: probability the upper bound ends above each level",
+    "above": "Above {v}%",
     "markets": "Polymarket",
     "filterNote": "Odds of 97% or more, or 3% or less, are hidden; the biggest moves in 24 hours come first.",
     "volume": "24h volume",
@@ -1198,6 +1202,7 @@
     }
   },
   "detail": {
+    "billionUsd": "B",
     "pin": "Pin to vital signs",
     "unpin": "Unpin",
     "watchlist": "Pinned by you",

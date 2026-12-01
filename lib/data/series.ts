@@ -11,7 +11,12 @@ export interface TileData {
   spark: Point[];
   /** Low and high of the last year, current value included; absent when history is shorter than ~10 months. */
   range?: { lo: number; hi: number };
+  /** The value rests on an estimated input: a y/y change against a month the source never published (see yoyOf). */
+  est?: boolean;
 }
+
+/** A point that may rest on an estimate (yoyOf). */
+export type EstPoint = Point & { est?: true };
 
 // Plain SQL readers shared by the UI (via lib/queries.ts) and the worker (brief).
 
@@ -91,22 +96,47 @@ function getPeriodTile(db: DatabaseSync, def: SeriesDef, freq: Freq, now: number
   };
 }
 
-/** % change from the reading stamped exactly one year earlier (monthly and quarterly series); periods without one are dropped. */
-export function yoyOf(points: Point[]): Point[] {
+/**
+ * % change from the reading stamped exactly one year earlier (monthly and quarterly series). A month missing from the
+ * source with both neighbours present is estimated as their geometric mean and the result marked `est`: BLS published
+ * no CPI for October 2025 (the government shutdown), and without an estimate every US CPI tile, the inflation
+ * breakdown and the Fed theme stayed on September 2026 although October's index was stored. Other gaps are dropped.
+ */
+export function yoyOf(points: Point[]): EstPoint[] {
   const byTs = new Map(points.map((p) => [p.ts, p.value]));
-  return points.flatMap((p) => {
+  const monthOf = (d: Date, years: number, months: number) => Date.UTC(d.getUTCFullYear() + years, d.getUTCMonth() + months, d.getUTCDate());
+  return points.flatMap((p): EstPoint[] => {
     const d = new Date(p.ts);
-    const prev = byTs.get(Date.UTC(d.getUTCFullYear() - 1, d.getUTCMonth(), d.getUTCDate()));
-    return prev ? [{ ts: p.ts, value: (p.value / prev - 1) * 100 }] : [];
+    const prev = byTs.get(monthOf(d, -1, 0));
+    if (prev) return [{ ts: p.ts, value: (p.value / prev - 1) * 100 }];
+    // Monthly series only (stamped on the 1st): a quarterly one has no neighbours a month away.
+    const before = byTs.get(monthOf(d, -1, -1));
+    const after = byTs.get(monthOf(d, -1, 1));
+    if (d.getUTCDate() !== 1 || !before || !after || before <= 0 || after <= 0) return [];
+    return [{ ts: p.ts, value: (p.value / Math.sqrt(before * after) - 1) * 100, est: true }];
   });
 }
 
 /** Stored points → what readers see for a series with a `transform` (y/y change or change from the previous reading) and/or a `scale`. */
-export function displayPoints(def: SeriesDef, points: Point[]): Point[] {
-  const out =
+/** The Hanoi calendar day of `ts`, as UTC midnight of that date (the stamp daily points use). */
+export function hanoiDay(ts: number): number {
+  const d = new Date(ts + 7 * 3600_000);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+/** The last point of each Hanoi day, stamped with that day; points must be in time order. */
+export function lastPerDay(points: Point[]): Point[] {
+  const out = new Map<number, number>();
+  for (const p of points) out.set(hanoiDay(p.ts), p.value);
+  return [...out].map(([ts, value]) => ({ ts, value }));
+}
+
+export function displayPoints(def: SeriesDef, stored: Point[]): EstPoint[] {
+  const points = def.intraday ? lastPerDay(stored) : stored;
+  const out: EstPoint[] =
     def.transform === "yoy" ? yoyOf(points) : def.transform === "diff" ? points.slice(1).map((p, i) => ({ ts: p.ts, value: p.value - points[i].value })) : points;
   const k = def.scale;
-  return k ? out.map((p) => ({ ts: p.ts, value: p.value * k })) : out;
+  return k ? out.map((p) => ({ ...p, value: p.value * k })) : out;
 }
 
 /** Tile of a transformed series: computed over its whole stored history, then cut like a period tile. */
@@ -124,14 +154,15 @@ function getDerivedTile(db: DatabaseSync, def: SeriesDef, now: number): TileData
     change: prev ? cur.value - prev.value : null,
     changePct: prev && prev.value ? (cur.value / prev.value - 1) * 100 : null,
     ts: cur.ts,
-    spark: pts.slice(-SPARK_OBS[def.freq ?? "m"]),
+    spark: pts.slice(def.freq ? -SPARK_OBS[def.freq] : def.intraday ? -30 : -SPARK_OBS.m).map((p) => ({ ts: p.ts, value: p.value })),
     range: longEnough && hi > lo ? { lo, hi } : undefined,
+    ...(cur.est || prev?.est ? { est: true } : {}),
   };
 }
 
 /** Latest value + day change + 30-day sparkline + 1-year range. Live quote wins over the last observation. */
 export function getTile(db: DatabaseSync, def: SeriesDef, now = Date.now()): TileData | null {
-  if (def.transform || def.scale) return getDerivedTile(db, def, now);
+  if (def.transform || def.scale || def.intraday) return getDerivedTile(db, def, now);
   if (def.freq) return getPeriodTile(db, def, def.freq, now);
   const spark = getPoints(db, def.id, now - 45 * DAY).slice(-30);
   const q = db.prepare("SELECT price, change, change_pct, ts FROM quotes WHERE series_id = ?").get(def.id) as QuoteDb | undefined;
@@ -169,7 +200,7 @@ export function tileOf(db: DatabaseSync, key: SeriesKey, now = Date.now()): Tile
 /** History for the detail drawer, up to today (no forecasts), transformed as displayed (CPI as y/y inflation). */
 export function getDetailPoints(db: DatabaseSync, def: SeriesDef, days: number, now = Date.now()): Point[] {
   const since = now - days * DAY;
-  if (def.transform || def.scale) return displayPoints(def, getPoints(db, def.id)).filter((p) => p.ts >= since && p.ts <= now);
+  if (def.transform || def.scale || def.intraday) return displayPoints(def, getPoints(db, def.id)).filter((p) => p.ts >= since && p.ts <= now);
   return getPoints(db, def.id, since).filter((p) => p.ts <= now);
 }
 

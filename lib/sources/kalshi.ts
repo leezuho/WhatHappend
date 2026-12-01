@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SOURCE_META } from "@/config/sources";
 import { fetchJson } from "./http";
-import { replaceItems } from "./store";
+import { nonEmpty, replaceItems } from "./store";
 import type { Source } from "./types";
 
 // Kalshi's KXFED series: market-implied odds for where the Fed funds upper
@@ -55,6 +55,6 @@ export const kalshi: Source = {
         };
       })
       .sort((a, b) => (a.data.strike ?? Infinity) - (b.data.strike ?? Infinity));
-    return replaceItems(db, "kalshi_fed", rows);
+    return replaceItems(db, "kalshi_fed", nonEmpty(rows, `Kalshi ${next.event_ticker} markets`));
   },
 };

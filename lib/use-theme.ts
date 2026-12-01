@@ -27,3 +27,12 @@ export function useThemeName(): ThemeName {
 export function useTheme(): "light" | "dark" {
   return useThemeName() === "dark" ? "dark" : "light";
 }
+
+/**
+ * Light or dark once the page has hydrated, null while it hydrates. During hydration useSyncExternalStore answers with
+ * the server's guess ("light"), so a map created then got the light basemap and reloaded its whole style a moment
+ * later in dark mode. Maps wait for this instead.
+ */
+export function useMountedTheme(): "light" | "dark" | null {
+  return useSyncExternalStore(subscribe, () => (read() === "dark" ? "dark" : "light"), () => null);
+}

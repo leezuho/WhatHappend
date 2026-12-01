@@ -10,7 +10,12 @@
 // It never replaces newer data: the brief is skipped when its day (or a later one) already has
 // one, a note when the stored note is from the same or a later ISO week (--force overrides).
 // What it replaces is saved beside the payload as *.undo.json; --undo puts that back, but only
-// where the database still holds what this script wrote.
+// where the database still holds what this script wrote. A later run adds to the undo file what
+// it replaced for the first time and keeps what an earlier run saved.
+//
+// The worker may be running the same source at that moment (a brief takes minutes): if that run
+// succeeds after this script, its result replaces the backfill. The database does not record a
+// run in progress, so the script warns whenever the worker is alive.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -31,10 +36,23 @@ if (!existsSync(dbPath)) {
 const undoFile = file.replace(/\.json$/, "") + ".undo.json";
 const payload = JSON.parse(readFileSync(file, "utf8"));
 
+const isStrings = (a) => Array.isArray(a) && a.every((x) => typeof x === "string");
 const isText = (t) =>
-  !!t && typeof t.headline === "string" && Array.isArray(t.watch) && Array.isArray(t.bullets) && t.bullets.every((b) => typeof b.title === "string" && typeof b.body === "string");
-const isBrief = (b) => isText(b) && b.bullets.every((x) => Array.isArray(x.sources)) && typeof b.model === "string" && typeof b.headlineCount === "number";
-const isNote = (n) => !!n && /^\d{4}-W\d{2}$/.test(n.week) && typeof n.hash === "string" && typeof n.model === "string" && typeof n.createdAt === "number" && isText(n.en) && isText(n.vi);
+  !!t && typeof t.headline === "string" && isStrings(t.watch) && Array.isArray(t.bullets) && t.bullets.every((b) => typeof b.title === "string" && typeof b.body === "string");
+const isSource = (x) => !!x && typeof x.title === "string" && typeof x.url === "string" && typeof x.source === "string";
+const isBrief = (b) => isText(b) && b.bullets.every((x) => Array.isArray(x.sources) && x.sources.every(isSource)) && typeof b.model === "string" && typeof b.headlineCount === "number";
+const WEEK = /^\d{4}-W\d{2}$/;
+const isNote = (n) =>
+  !!n &&
+  WEEK.test(n.week) &&
+  // The worker skips the week's run when checkedWeek is the current week: without it, the note is written again at once.
+  WEEK.test(n.checkedWeek) &&
+  n.checkedWeek >= n.week &&
+  typeof n.hash === "string" &&
+  typeof n.model === "string" &&
+  typeof n.createdAt === "number" &&
+  isText(n.en) &&
+  isText(n.vi);
 const { brief, macroNote, techNote } = payload;
 if (brief && !(/^\d{4}-\d{2}-\d{2}$/.test(brief.date) && typeof brief.createdAt === "number" && isBrief(brief.en) && isBrief(brief.vi))) throw new Error("payload.brief has the wrong shape");
 if (macroNote && !(isNote(macroNote) && macroNote.snapshot && typeof macroNote.snapshot === "object")) throw new Error("payload.macroNote has the wrong shape");
@@ -61,14 +79,25 @@ const parse = (s) => {
   }
 };
 
+/** The worker holds its lock with a heartbeat every tick (worker/lock.ts); fresh = it is running now. */
+function workerAlive(now) {
+  const lock = kvGet.get("worker:lock");
+  return !!lock && now - lock.updated_at < 60_000;
+}
+
 function apply() {
   const now = Date.now();
   const undo = { appliedAt: now, briefs: null, kv: {}, status: [] };
+  // The database does not record a run in progress, so this can only warn.
+  if (workerAlive(now)) {
+    const touched = [brief ? "brief" : null, ...NOTES.map((n) => n.source)].filter(Boolean);
+    console.warn(`warning: the worker is running; if it is running ${touched.join(" or ")} now, a good result replaces this backfill when it finishes.`);
+  }
   const done = [];
   // Mark the source healthy, as the runner does after a good run: the panel reads source_status for its "stale" label.
   const markOk = (source, count) => {
     const row = statusGet.get(source);
-    if (row) undo.status.push({ ...row });
+    if (row) undo.status.push({ ...row, appliedAt: now });
     statusSet.run(source, 1, null, count, now, now);
   };
 
@@ -106,11 +135,12 @@ function revert() {
   const restoreStatus = (source) => {
     const cur = statusGet.get(source);
     const old = undo.status.find((s) => s.source === source);
-    // Only when the worker has not run the source since.
-    if (old && cur && cur.last_run === undo.appliedAt) statusSet.run(old.source, old.ok, old.error, old.count, old.last_run, old.last_ok);
+    // Only when the worker has not run the source since this script marked it.
+    if (old && cur && cur.last_run === (old.appliedAt ?? undo.appliedAt)) statusSet.run(old.source, old.ok, old.error, old.count, old.last_run, old.last_ok);
   };
   if (brief && undo.briefs) {
-    const mine = briefRows.all(brief.date).filter((r) => r.created_at === brief.createdAt && parse(r.content)?.model === payload.model);
+    // Matched on what the shape check requires (each language's own model), not the payload's optional top-level label.
+    const mine = briefRows.all(brief.date).filter((r) => r.created_at === brief.createdAt && parse(r.content)?.model === brief[r.lang]?.model);
     if (mine.length) {
       for (const r of mine) db.prepare("DELETE FROM briefs WHERE date = ? AND lang = ?").run(r.date, r.lang);
       for (const r of undo.briefs) briefSet.run(r.date, r.lang, r.content, r.created_at);
@@ -134,6 +164,17 @@ function revert() {
   return { done };
 }
 
+/** The undo record after another run: the earliest saved state of each brief day, kv key and source wins. */
+function mergeUndo(old, cur) {
+  if (!old) return cur;
+  return {
+    appliedAt: old.appliedAt,
+    briefs: old.briefs ?? cur.briefs,
+    kv: { ...cur.kv, ...old.kv },
+    status: [...old.status.map((s) => ({ appliedAt: old.appliedAt, ...s })), ...cur.status.filter((s) => !old.status.some((o) => o.source === s.source))],
+  };
+}
+
 db.exec("BEGIN IMMEDIATE");
 try {
   const { undo, done } = has("--undo") ? revert() : apply();
@@ -142,8 +183,9 @@ try {
     console.log(done.length ? `dry run, would ${has("--undo") ? "restore" : "write"}: ${done.join("; ")}` : "dry run: nothing to do");
   } else {
     db.exec("COMMIT");
-    // Keep the first undo file: a second run must not overwrite what the database held before the first.
-    if (undo && done.length && !existsSync(undoFile)) writeFileSync(undoFile, JSON.stringify(undo));
+    // What an earlier run saved stays: it is what the database held before the first. What this run replaced for the
+    // first time (a note skipped then, forced now) is added, so --undo can put it back too.
+    if (undo && done.length) writeFileSync(undoFile, JSON.stringify(mergeUndo(existsSync(undoFile) ? JSON.parse(readFileSync(undoFile, "utf8")) : null, undo)));
     console.log(done.length ? `${has("--undo") ? "restored" : "wrote"}: ${done.join("; ")}` : "nothing to do");
   }
 } catch (err) {

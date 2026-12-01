@@ -30,8 +30,9 @@ interface Dataset {
 const DATASETS: Dataset[] = [
   // Composite leading indicator, amplitude adjusted index (100 = trend). The OECD publishes none for the euro area.
   { code: "CLI", flow: "OECD.SDD.STES,DSD_STES@DF_CLI,", key: (a) => `${a}.M.LI.IX._Z.AA.IX._Z.H`, skip: ["EA20"] },
-  // CPI, all items, national definition, % change over a year. Japan is not in this dataflow (checked 2026-11-09).
-  { code: "CPI", flow: "OECD.SDD.TPS,DSD_PRICES@DF_PRICES_ALL,", key: (a) => `${a}.M.N.CPI.PA._T.N.GY` },
+  // CPI, all items, national definition, % change over a year. Japan is not in this dataflow (checked 2026-11-09);
+  // imfcpi has it.
+  { code: "CPI", flow: "OECD.SDD.TPS,DSD_PRICES@DF_PRICES_ALL,", key: (a) => `${a}.M.N.CPI.PA._T.N.GY`, skip: ["JPN"] },
   // Unemployment rate, % of labour force, seasonally adjusted, 15+. No monthly series for CN, IN, ID, BR.
   {
     code: "UNE",
@@ -102,11 +103,12 @@ export function parseSdmxCsv(text: string): Map<string, Point[]> {
 export const oecd: Source = {
   id: "oecd",
   ...SOURCE_META.oecd,
-  async run({ db, log }) {
+  async run({ db, log, note }) {
     const areas = MACRO_COUNTRIES.flatMap((c) => (c.oecd ? [c.oecd] : []));
     const start = `${new Date().getUTCFullYear() - YEARS_BACK}-01`;
     let written = 0;
     const failed: string[] = [];
+    const gaps: string[] = [];
     for (const [i, ds] of DATASETS.entries()) {
       if (i) await new Promise((r) => setTimeout(r, PAUSE_MS));
       try {
@@ -121,13 +123,15 @@ export const oecd: Source = {
           if (points) written += upsertSeries(db, oecdId(ds.code, a), "oecd", points);
         }
         const missing = ours.filter((a) => !byArea.has(theirs(a)));
-        if (missing.length) log(`${ds.code}: nothing for ${missing.join(", ")}`);
+        if (missing.length) gaps.push(`${ds.code} ${missing.join("+")}`);
       } catch (err) {
         failed.push(`${ds.code}: ${err instanceof Error ? err.message : err}`);
       }
     }
     if (failed.length) log(`failed: ${failed.join(" | ")}`);
     if (failed.length > DATASETS.length / 2) throw new Error(`${failed.length}/${DATASETS.length} OECD queries failed`);
+    // An area a dataflow does not cover belongs in `skip`; one listed here used to answer.
+    if (failed.length || gaps.length) note([failed.length ? `failed: ${failed.map((f) => f.split(":")[0]).join(", ")}` : "", gaps.length ? `nothing for ${gaps.join(", ")}` : ""].filter(Boolean).join("; "));
     return written;
   },
 };

@@ -137,11 +137,30 @@ function gapSeries(points: Point[], n: number): Point[] {
   return out;
 }
 
+/**
+ * Weekdays after the UTC date of `from` up to and including that of `to`: the age of a reading in sessions. In
+ * calendar days a weekend aged every gauge two days without anything being late: on Sunday 29 November 2026 the Baa
+ * spread (last value Tuesday 24th) fell to half weight and the score went from 0.34 to 0.45 with no new number.
+ */
+export function weekdaysBetween(from: number, to: number): number {
+  const a = Math.floor(from / DAY);
+  const b = Math.floor(to / DAY);
+  if (b <= a) return 0;
+  const weeks = Math.floor((b - a) / 7);
+  let n = weeks * 5;
+  // Days 0..6 since the epoch's Thursday: weekday of day d is (d + 4) % 7 (0 = Sunday).
+  for (let d = a + 1 + weeks * 7; d <= b; d++) {
+    const wd = (d + 4) % 7;
+    if (wd !== 0 && wd !== 6) n++;
+  }
+  return n;
+}
+
 interface Gauge {
   key: Exclude<ComponentKey, "breadth">;
   points: Point[];
   sign: 1 | -1;
-  /** Age of the newest point still read at full weight; up to three times that at half weight, then dropped. */
+  /** Age in weekdays of the newest point still read at full weight; up to three times that at half weight, then dropped. */
   maxAgeDays: number;
   /** "z": against its own history; "raw": the value already is a z (STLFSI). */
   mode: "z" | "raw";
@@ -151,7 +170,7 @@ function readGauge(g: Gauge, t: number): Component | null {
   const i = lastAt(g.points, t);
   if (i < 0) return null;
   const last = g.points[i];
-  const age = (t - last.ts) / DAY;
+  const age = weekdaysBetween(last.ts, t);
   const weight = age <= g.maxAgeDays ? 1 : age <= 3 * g.maxAgeDays ? 0.5 : 0;
   if (!weight) return null;
   if (g.mode === "raw") return { key: g.key, value: last.value, ts: last.ts, z: clampZ(g.sign * last.value), weight };
@@ -233,7 +252,8 @@ export function computeRegime(input: RegimeInputs, now = Date.now()): RegimeResu
     { key: "dxy", points: changeSeries(sorted(input.dxy), 21), sign: 1, maxAgeDays: 4, mode: "z" },
     // Flatter or more inverted than usual = more stress.
     { key: "curve", points: sorted(input.curve), sign: -1, maxAgeDays: 5, mode: "z" },
-    { key: "fsi", points: sorted(input.fsi), sign: 1, maxAgeDays: 14, mode: "raw" },
+    // Weekly, stamped on the Friday it covers and out the Thursday after: up to ten weekdays old before the next.
+    { key: "fsi", points: sorted(input.fsi), sign: 1, maxAgeDays: 10, mode: "raw" },
     // Stocks far above their long average = less stress.
     { key: "trend", points: spxGap, sign: -1, maxAgeDays: 4, mode: "z" },
   ];

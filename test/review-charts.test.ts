@@ -118,7 +118,7 @@ test("ratioSeries: only days both series have", () => {
 
 // ---------------------------------------------------------------- Vietnam
 
-test("vnMarketDates: VN30 futures on the third Thursday, statistics on the 6th, quarter months flagged by month", () => {
+test("vnMarketDates: VN30 futures on the third Thursday, statistics on the 3rd, quarter months flagged by month", () => {
   assert.equal(nthWeekday(2026, 10, 4, 3), Date.UTC(2026, 10, 19));
   assert.equal(nthWeekday(2027, 0, 4, 3), Date.UTC(2027, 0, 21));
   const dates = vnMarketDates(NOW, NOW + 45 * DAY);
@@ -126,7 +126,7 @@ test("vnMarketDates: VN30 futures on the third Thursday, statistics on the 6th, 
     dates.map((d) => [d.kind, new Date(d.ts).toISOString().slice(0, 10), d.month + 1]),
     [
       ["vn30f", "2026-11-19", 11],
-      ["gso", "2026-12-06", 11],
+      ["gso", "2026-12-03", 11],
       ["vn30f", "2026-12-17", 12],
     ],
   );

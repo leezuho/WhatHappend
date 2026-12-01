@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { SERIES } from "@/config/series";
 import { GSO_RELEASE_DAY, VN30F_WEEKDAY, VN_BAND, VN_MARKET_HOLIDAYS, VN_CENTRAL_RATE, VN_CITIES, VN_FOREIGN, VN_HAZARD_BOX, VN_STORM_BOX, type Box } from "@/config/vietnam";
 import { pick, type Locale } from "@/lib/i18n";
-import { getPoints } from "./series";
+import { getPoints, hanoiDay, lastPerDay } from "./series";
 
 // The Vietnam page's charts and lists computed from what other sources already store:
 // CPI against the refinancing rate, hazards near the country, the market calendar.
@@ -14,17 +14,11 @@ const DAY = 24 * 3600_000;
 /** 1 lượng (tael) = 37.5 g; 1 troy ounce = 31.1034768 g. */
 export const OZ_PER_LUONG = 37.5 / 31.1034768;
 
-/** The Hanoi calendar day of `ts`, as UTC midnight of that date (the stamp daily Yahoo points use). */
-export function hanoiDay(ts: number): number {
-  const d = new Date(ts + 7 * 3600_000);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-}
+export { hanoiDay };
 
 /** The last value of each Hanoi day. */
 function dailyLast(points: { ts: number; value: number }[]): Map<number, number> {
-  const out = new Map<number, number>();
-  for (const p of points) out.set(hanoiDay(p.ts), p.value);
-  return out;
+  return new Map(lastPerDay(points).map((p) => [p.ts, p.value]));
 }
 
 /** The value in force at the end of `day` (a daily series stamped at UTC midnight), at most `maxDays` old. */

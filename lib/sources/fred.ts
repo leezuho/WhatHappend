@@ -45,7 +45,7 @@ export async function fetchFredPoints(code: string, since: string): Promise<Poin
 export const fred: Source = {
   id: "fred",
   ...SOURCE_META.fred,
-  async run({ db, log }) {
+  async run({ db, log, note }) {
     const sinceYears = (years: number) => new Date(Date.now() - years * 365.25 * 24 * 3600_000).toISOString().slice(0, 10);
     let written = 0;
     const failed: string[] = [];
@@ -59,7 +59,9 @@ export const fred: Source = {
       await new Promise((r) => setTimeout(r, 300));
     }
     if (failed.length) log(`failed: ${failed.join(" | ")}`);
-    if (failed.length > FRED_CODES.length / 2) throw new Error(`${failed.length} FRED series failed`);
+    const total = new Set(FRED_CODES).size;
+    if (failed.length > total / 2) throw new Error(`${failed.length} FRED series failed`);
+    if (failed.length) note(`missing ${failed.length} of ${total}: ${failed.map((f) => f.split(":")[0]).join(", ")}`);
     return written + writeDerived(db);
   },
 };

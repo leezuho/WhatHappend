@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SOURCE_META } from "@/config/sources";
 import { fetchJson } from "./http";
-import { replaceEvents } from "./store";
+import { nonEmpty, replaceEvents } from "./store";
 import type { Source } from "./types";
 
 const Feed = z.object({
@@ -32,7 +32,7 @@ export const usgs: Source = {
     return replaceEvents(
       db,
       "usgs",
-      feed.features.map((f) => ({
+      nonEmpty(feed.features, "USGS M4.5+ week").map((f) => ({
         id: `usgs:${f.id}`,
         type: "earthquake",
         title: `M${f.properties.mag?.toFixed(1) ?? "?"} — ${f.properties.place ?? "Unknown location"}${f.properties.tsunami ? " (tsunami)" : ""}`,

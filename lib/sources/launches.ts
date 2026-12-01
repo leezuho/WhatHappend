@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SOURCE_META } from "@/config/sources";
 import { fetchJson } from "./http";
-import { replaceItems } from "./store";
+import { nonEmpty, replaceItems } from "./store";
 import type { Source } from "./types";
 
 // Upcoming orbital launches from The Space Devs Launch Library 2. The free tier
@@ -41,7 +41,7 @@ export const launches: Source = {
     return replaceItems(
       db,
       "launch",
-      keep.map((l) => ({
+      nonEmpty(keep, "upcoming launches").map((l) => ({
         id: l.id,
         title: l.name,
         url: null,

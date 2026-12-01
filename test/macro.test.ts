@@ -258,21 +258,29 @@ test("countries: the macro page has 15 economies plus Vietnam, last; the overvie
 
 // ---------------------------------------------------------------- Phase 2: theme panels
 
-test("yoyOf: % change from the reading stamped a year earlier; gaps are dropped, not shifted", () => {
+test("yoyOf: % change from the reading stamped a year earlier; a lone missing base month is estimated and marked", () => {
   const pts = [
     { ts: month(2025, 1), value: 100 },
-    { ts: month(2025, 3), value: 100 },
+    { ts: month(2025, 3), value: 104.04 },
     { ts: month(2026, 1), value: 103 },
     { ts: month(2026, 2), value: 104 },
-    { ts: month(2026, 3), value: 102 },
+    { ts: month(2026, 3), value: 106.1208 },
+    { ts: month(2026, 6), value: 110 },
   ];
   const yoy = yoyOf(pts);
   assert.deepEqual(
-    yoy.map((p) => p.ts),
-    [month(2026, 1), month(2026, 3)],
+    yoy.map((p) => [p.ts, p.est ?? false]),
+    [
+      [month(2026, 1), false],
+      [month(2026, 2), true],
+      [month(2026, 3), false],
+    ],
+    "June 2025 and its neighbours are all missing: dropped, not shifted",
   );
   close(yoy[0].value, 3);
-  close(yoy[1].value, 2);
+  // Base for February 2025: the geometric mean of January (100) and March (104.04) = 102.
+  close(yoy[1].value, (104 / 102 - 1) * 100);
+  close(yoy[2].value, 2);
 });
 
 test("displayPoints: diff turns a level into the change per period, scale converts thousands to a count", () => {

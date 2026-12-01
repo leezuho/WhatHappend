@@ -202,7 +202,7 @@ export async function PredictionBody({ lang }: { lang: Locale }) {
           <ul className="flex flex-col gap-1">
             {(ladder.length ? ladder : fed.slice(0, 6)).map((f) => (
               <li key={f.id} className="grid grid-cols-[88px_1fr_40px] items-center gap-2 text-xs">
-                <span className="text-ink-2">{f.title}</span>
+                <span className="text-ink-2">{f.data.strike === null ? f.title : d.prediction.above.replace("{v}", fmtNumber(f.data.strike, lang, 2))}</span>
                 <Meter p={f.data.prob ?? 0} />
                 <span className="tabular text-right font-medium text-ink">{f.data.prob === null ? "—" : pct(f.data.prob)}</span>
               </li>

@@ -24,7 +24,7 @@ const MAP_INDICATORS = new Set<string>(WORLD_MAP.map((m) => m.ind));
 export const imf: Source = {
   id: "imf",
   ...SOURCE_META.imf,
-  async run({ db, log }) {
+  async run({ db, log, note }) {
     let written = 0;
     const failed: string[] = [];
     for (const ind of IMF_INDICATORS) {
@@ -47,6 +47,7 @@ export const imf: Source = {
     }
     if (failed.length) log(`failed: ${failed.join(" | ")}`);
     if (failed.length > IMF_INDICATORS.length / 2) throw new Error(`${failed.length} IMF indicators failed`);
+    if (failed.length) note(`missing ${failed.length} of ${IMF_INDICATORS.length}: ${failed.map((f) => f.split(":")[0]).join(", ")}`);
     return written;
   },
 };

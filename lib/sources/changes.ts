@@ -28,7 +28,7 @@ export const changes: Source = {
     const written = prev ? logChanges(db, found, now) : 0;
     db.prepare("INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").run(
       CHANGES_STATE_KEY,
-      JSON.stringify(stateOf(cur)),
+      JSON.stringify(stateOf(cur, prev)),
       now,
     );
     log(prev ? `${written} new (${found.length - written} repeats skipped)` : "first run: state saved, nothing logged");

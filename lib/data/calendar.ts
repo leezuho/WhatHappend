@@ -3,6 +3,7 @@ import { BANKS, CB_MEETINGS } from "@/config/central-banks";
 import { US_RELEASES } from "@/config/calendar";
 import { FOMC_MEETINGS } from "@/config/fomc";
 import { ELECTIONS, electionTs } from "@/config/elections";
+import { VN_MARKET_HOLIDAYS } from "@/config/vietnam";
 import type { CalendarData } from "@/lib/sources/calendar";
 import { vnMarketDates } from "./vietnam";
 
@@ -13,6 +14,29 @@ import { vnMarketDates } from "./vietnam";
 
 const DAY = 86_400_000;
 const TZ = "Asia/Ho_Chi_Minh";
+
+/** A hand-kept list ending sooner than this is flagged by the `calendar` source. */
+export const RUNWAY_DAYS = 60;
+
+/**
+ * Hand-kept calendars that end within `days`: a bank's last listed meeting, the FOMC's, the last year of Vietnam's
+ * market holidays. When a list runs out its entries just stop showing (no error, no wrong date): Bank Indonesia's
+ * 2026 schedule ends on 16 December and its 2027 one was not out on 2026-12-01. Each line names the file to update.
+ */
+export function calendarRunway(now: number, days = RUNWAY_DAYS): string[] {
+  const horizon = now + days * DAY;
+  const out: string[] = [];
+  const day = (s: string) => Date.parse(`${s}T00:00:00Z`);
+  for (const [id, bank] of Object.entries(BANKS)) {
+    const last = Math.max(...CB_MEETINGS.filter((m) => m.bank === id).map((m) => day(m.end)));
+    if (last < horizon) out.push(`${bank.name.en} meetings end ${Number.isFinite(last) ? new Date(last).toISOString().slice(0, 10) : "(none listed)"} (config/central-banks.ts)`);
+  }
+  const fomc = Math.max(...FOMC_MEETINGS.map((m) => day(m.end)));
+  if (fomc < horizon) out.push(`FOMC meetings end ${new Date(fomc).toISOString().slice(0, 10)} (config/fomc.ts)`);
+  const lastYear = Math.max(...VN_MARKET_HOLIDAYS.map((d) => Number(d.slice(0, 4))));
+  if (Date.UTC(lastYear, 11, 31) < horizon) out.push(`Vietnam market holidays end with ${lastYear} (config/vietnam.ts)`);
+  return out;
+}
 
 export interface BriefEvent {
   /** Vietnam time, e.g. "Thu 12 Nov 20:30"; date only for all-day entries. */

@@ -13,6 +13,11 @@ export interface SourceStatusRow {
 export interface SourceContext {
   db: DatabaseSync;
   log: (msg: string) => void;
+  /**
+   * A problem that did not stop the run: part of the data is missing or came from a fallback. The run still counts
+   * as ok, and the notes are stored in `source_status.error` so the panel can say so (LLDD 03 §2.2).
+   */
+  note: (msg: string) => void;
 }
 
 export interface Source {

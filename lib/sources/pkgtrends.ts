@@ -36,7 +36,7 @@ export function weeklyTotals(days: { date: string; downloads: number }[], now: n
 export const pkgtrends: Source = {
   id: "pkgtrends",
   ...SOURCE_META.pkgtrends,
-  async run({ db, log }) {
+  async run({ db, log, note }) {
     const now = Date.now();
     let written = 0;
     const failed: string[] = [];
@@ -57,6 +57,7 @@ export const pkgtrends: Source = {
     }
     if (failed.length) log(failed.join(" | "));
     if (failed.length === PACKAGES.length) throw new Error("every package failed");
+    if (failed.length) note(`missing ${failed.length} of ${PACKAGES.length}: ${failed.map((f) => f.split(": ")[0]).join(", ")}`);
     return written;
   },
 };

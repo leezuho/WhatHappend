@@ -36,7 +36,7 @@ Mọi thành phần được đổi dấu sao cho **z dương = căng thẳng h�
 | `credit` | `fred:BAA10Y` | Lợi suất trái phiếu doanh nghiệp Baa (Moody's) trừ lợi suất 10 năm, % | z, ≤ 10 năm | `+` | 5 ngày |
 | `dxy` | `yahoo:DX-Y.NYB` | % thay đổi 21 phiên | z, ≤ 10 năm (thực tế khoảng 1 năm vì Yahoo chỉ lưu 14 tháng) | `+` | 4 ngày |
 | `curve` | `fred:T10Y2Y` | Mức 2s10s (điểm %) | z, ≤ 10 năm | `−` | 5 ngày |
-| `fsi` | `fred:STLFSI4` | Mức (series tuần) | Dùng thẳng: chỉ số đã chuẩn hoá, 0 = trung bình | `+` | 14 ngày |
+| `fsi` | `fred:STLFSI4` | Mức (series tuần) | Dùng thẳng: chỉ số đã chuẩn hoá, 0 = trung bình | `+` | 10 ngày |
 | `trend` | `fred:SP500` (lịch sử) ghép `yahoo:^GSPC` (mới nhất) | % cao hơn trung bình 200 phiên | z, ≤ 10 năm | `−` | 4 ngày |
 | `breadth` | 20 chỉ số trong `WORLD_INDICES` | Tỷ lệ chỉ số đóng cửa trên trung bình 50 phiên | Thang cố định: `2 × (0,5 − tỷ lệ)`, tức tất cả trên MA50 → −1, một nửa → 0, không chỉ số nào → +1 | | Bỏ chỉ số không có giá trong 7 ngày; cần ≥ 5 chỉ số |
 
@@ -47,7 +47,7 @@ Mọi thành phần được đổi dấu sao cho **z dương = căng thẳng h�
 ## 3. Chuẩn hoá và trọng số
 
 - Với thành phần kiểu z: lấy điểm mới nhất tại thời điểm xét và mọi điểm trong 10 năm trước nó; `z = (x − mean) / sd` (độ lệch chuẩn tổng thể), nhân dấu, kẹp ±3. Bỏ thành phần nếu có ít hơn 250 giá trị hoặc `sd = 0`.
-- **Trọng số theo tuổi:** tuổi = thời điểm xét − ngày của điểm mới nhất. Tuổi ≤ ngưỡng ở §2 → trọng số 1; ≤ 3 lần ngưỡng → 0,5 (popover ghi nghiêng, rê chuột hiện "Số liệu cũ, nửa trọng số"); lâu hơn → bỏ thành phần.
+- **Trọng số theo tuổi:** tuổi = số ngày làm việc (thứ Hai đến thứ Sáu, theo ngày UTC) từ sau ngày của điểm mới nhất đến thời điểm xét (`weekdaysBetween`); ngưỡng ở §2 cũng tính bằng ngày làm việc. Đến 2026-11-30 tính bằng ngày lịch: qua cuối tuần `BAA10Y` (số mới nhất thứ Ba 24/11) tụt còn nửa trọng số và điểm tăng 0,34 → 0,45 (28 → 29/11) dù không có số mới; `fsi` (series tuần, ngày thứ Sáu, công bố thứ Năm tuần sau) đổi từ 14 ngày lịch sang 10 ngày làm việc. Ngày lễ Mỹ không được trừ, nên sau một kỳ nghỉ số trễ một ngày vẫn có thể bị nửa trọng số. Tuổi ≤ ngưỡng ở §2 → trọng số 1; ≤ 3 lần ngưỡng → 0,5 (popover ghi nghiêng, rê chuột hiện "Số liệu cũ, nửa trọng số"); lâu hơn → bỏ thành phần.
 - `score = Σ(w·z) / Σw`.
 
 ## 4. Trạng thái
@@ -114,8 +114,10 @@ Badge tính lại toàn bộ lịch sử mỗi lần đọc, nên điểm của 
 - cần ít nhất 2 thành phần; ramp về mức cực trị đọc ra risk-on/risk-off; VIX > 35 ghi đè ngay;
 - một phiên căng thẳng chỉ thành `pending`, hai phiên mới đổi trạng thái, một phiên dịu lại không đổi ngược;
 - mức được so với 10 năm (chín năm quanh 5%, một năm quanh 2,6%, hiện 3,4% → z âm);
-- số liệu trễ 8 ngày nửa trọng số, trễ 20 ngày bị bỏ; z kẹp ở 3;
+- số liệu trễ 10 ngày lịch (6–8 ngày làm việc) nửa trọng số, trễ 25 ngày lịch bị bỏ; z kẹp ở 3; `weekdaysBetween` (thứ Ba → Chủ nhật là 3);
 - phân kỳ bật khi HY +60 bp và S&P trên MA200, tắt khi S&P giảm hoặc HY chỉ +40 bp;
 - độ rộng 15/20 → z −0,5; `mergeDaily`.
+
+Kiểm tra lại sau khi đổi tuổi sang ngày làm việc (2026-12-01, cùng các ngày dưới đây, đọc lúc 23:00 UTC): mọi ngày lịch sử giữ nguyên trạng thái và điểm (24/12/2018 +1,91, 16/3/2020 +2,47, 15/6/2021 −0,89, 16/6/2022 +1,13, 12/10/2022 +1,34, 5/8/2024 ghi đè, 11/11/2024 −0,67, 8/4/2025 +1,05; VIX > 35 ghi đè ở 24/12/2018, 16/3/2020, 5/8/2024 và 8/4/2025). Các điểm này đã khác số ghi ngày 2026-11-11 ở dưới trước khi đổi (chạy cùng mã trước và sau thay đổi cho cùng kết quả); nguyên nhân của phần chênh chưa tìm; chỉ các ngày 29/11–1/12/2026 đổi, `credit` trở lại đủ trọng số (0,50 → 0,39 ngày 29/11). Phần còn lại của bước 0,34 → 0,39 ngày 29/11 là nến Chủ nhật "ma" của DXY, bỏ từ cùng ngày (LLDD 02 §2.1).
 
 Kiểm tra lại trên lịch sử (FRED, 2026-11-11, chưa gồm DXY và độ rộng vì thiếu lịch sử dài): 24/12/2018 +1,58, 16/3/2020 +2,41, 16/6/2022 +1,18, 12/10/2022 +1,31, 8/4/2025 +1,04 (risk-off); 15/6/2021 −0,68, 11/11/2024 −0,60 (risk-on); 5/8/2024 VIX 38 ghi đè; 10/11/2026 −0,18 (neutral, kèm cảnh báo phân kỳ).

@@ -12,7 +12,7 @@ export const ALERTS = {
   /** Vietcombank's USD sell rate this close to the top of the State Bank's band, in % of the ceiling. */
   vcbCeilingPct: { on: 2, off: 2.5 },
   /**
-   * SJC bar premium over world gold, change from the previous day with a price, million ₫ per lượng.
+   * SJC bar premium over world gold, change over 24 hours (both ends priced at the same moment), million ₫ per lượng.
    * Day-to-day moves ran up to 2.4 in the first half of 11/2026 (mostly world gold moving under a sticky SJC price).
    */
   sjcPremiumDay: { on: 3, off: 1.5 },

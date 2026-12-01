@@ -874,7 +874,9 @@ export async function AiValueBody({ lang }: { lang: Locale }) {
           )}
         </p>
       )}
-      <p className="text-[10px] leading-snug text-muted">{t.valueNote.replace("{date}", rows[0].date ?? "—")}</p>
+      <p className="text-[10px] leading-snug text-muted">
+        {t.valueNote.replace("{date}", rows[0].date ? fmtDate(Date.parse(`${rows[0].date}T00:00:00Z`), lang, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—")}
+      </p>
     </div>
   );
 }

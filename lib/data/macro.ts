@@ -282,7 +282,8 @@ export interface CpiPartsView {
   /** One row per month: ts plus each group's y/y change (null when that group has no reading yet). */
   rows: ({ ts: number } & Record<CpiPart["key"], number | null>)[];
   /** Latest month of each group, with the change in percentage points from three months earlier. */
-  last: { key: CpiPart["key"]; name: string; value: number; change3: number | null; ts: number }[];
+  /** `est`: against an estimated base month (yoyOf). */
+  last: { key: CpiPart["key"]; name: string; value: number; change3: number | null; ts: number; est?: true }[];
 }
 
 /** US_CPI_PARTS as y/y lines over the last `months` months (FRED indexes, stored as levels). */
@@ -301,7 +302,7 @@ export function usCpiParts(db: DatabaseSync, lang: Locale, months = 24): CpiPart
     if (!cur) return [];
     const d = new Date(cur.ts);
     const before = at.get(p.key)!.get(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 3, 1));
-    return [{ key: p.key, name: pick(p.name, lang), value: cur.value, change3: before === undefined ? null : cur.value - before, ts: cur.ts }];
+    return [{ key: p.key, name: pick(p.name, lang), value: cur.value, change3: before === undefined ? null : cur.value - before, ts: cur.ts, ...(cur.est ? { est: true as const } : {}) }];
   });
   return { rows, last };
 }

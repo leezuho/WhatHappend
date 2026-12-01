@@ -15,6 +15,7 @@
     "updated": "Cập nhật",
     "stale": "Dữ liệu cũ",
     "sourceError": "Lỗi nguồn",
+    "partial": "Thiếu một phần",
     "panelError": "Không hiển thị được panel này. Phần còn lại của trang không bị ảnh hưởng.",
     "retry": "Thử lại",
     "noData": "Chưa có dữ liệu. Hãy chạy worker: npm run worker",
@@ -403,6 +404,7 @@
     }
   },
   "charts": {
+    "estimated": "Ước tính: nguồn không có số của cùng tháng năm trước (tháng 10/2025: Mỹ không công bố CPI vì chính phủ đóng cửa), nên mốc đó lấy ở giữa hai tháng liền kề.",
     "today": "Mới nhất",
     "monthAgo": "1 tháng trước",
     "yearAgo": "1 năm trước",
@@ -757,6 +759,7 @@
     "value": "Giá trị khớp lệnh",
     "valueFmt": "{v} tỷ ₫",
     "news": "VnExpress",
+    "goldAsOf": "Giá lúc {t} ({src}): từ đó không đọc được nguồn chính, mà nguồn dự phòng không có sản phẩm này.",
     "goldUnit": "Triệu đồng/lượng",
     "more": "Trang Việt Nam →",
     "compare": "So với 15 nền kinh tế lớn →",
@@ -1173,6 +1176,7 @@
   "prediction": {
     "fed": "Lãi suất Fed sau cuộc họp {date}",
     "fedNote": "Kalshi: xác suất trần lãi suất cao hơn mỗi mức",
+    "above": "Trên {v}%",
     "markets": "Polymarket",
     "filterNote": "Ẩn các kèo từ 97% trở lên hoặc từ 3% trở xuống; kèo đổi nhiều nhất trong 24 giờ đứng trước.",
     "volume": "KL 24h",
@@ -1198,6 +1202,7 @@
     }
   },
   "detail": {
+    "billionUsd": " tỷ $",
     "pin": "Ghim vào chỉ số sống còn",
     "unpin": "Bỏ ghim",
     "watchlist": "Bạn đã ghim",

@@ -43,6 +43,12 @@ export interface SeriesDef {
   transform?: "yoy" | "diff";
   /** Multiply displayed values by this (PAYEMS is in thousands; the "K" unit expects a raw count). */
   scale?: number;
+  /**
+   * Stored up to hourly (Vietnamese gold prices) but read as a daily series: the last reading of each Hanoi day. Read
+   * hour by hour, the tile's change was against the hour before, and with 94% of hourly steps at zero every price
+   * change counted as an unusual move (z up to −7.3 in November 2026).
+   */
+  intraday?: true;
   explain: Bi;
 }
 
@@ -291,7 +297,7 @@ export const SERIES = {
     explain: { en: "Weekly, the earliest hard read on layoffs.", vi: "Ra hàng tuần, dữ liệu cứng sớm nhất về sa thải." },
   }),
   sahm: s({ id: "fred:SAHMREALTIME", name: { en: "Sahm rule indicator", vi: "Chỉ báo quy tắc Sahm" }, short: "Sahm", unit: "pp", digits: 2, polarity: "up-bad", delta: "abs", threshold: { dir: "above", warn: 0.3, crit: 0.5 }, freq: "m", explain: { en: "≥ 0.5 has signalled the start of every US recession.", vi: "≥ 0,5 đã báo hiệu sự bắt đầu của mọi cuộc suy thoái ở Mỹ." } }),
-  gdpnow: s({ id: "fred:GDPNOW", name: { en: "Atlanta Fed GDPNow", vi: "GDPNow (Fed Atlanta)" }, short: "GDPNow", unit: "%", digits: 1, polarity: "up-good", delta: "abs", explain: { en: "Real-time nowcast of this quarter's US GDP growth (annualized).", vi: "Ước tính tức thời tăng trưởng GDP quý này của Mỹ (quy năm)." } }),
+  gdpnow: s({ id: "fred:GDPNOW", name: { en: "Atlanta Fed GDPNow", vi: "GDPNow (Fed Atlanta)" }, short: "GDPNow", unit: "%", digits: 1, polarity: "up-good", delta: "abs", freq: "q", explain: { en: "Real-time nowcast of this quarter's US GDP growth (annualized).", vi: "Ước tính tức thời tăng trưởng GDP quý này của Mỹ (quy năm)." } }),
   walcl: s({ id: "fred:WALCL", name: { en: "Fed balance sheet", vi: "Bảng cân đối kế toán Fed" }, short: "Fed BS", unit: "$T", digits: 2, polarity: "neutral", delta: "pct", freq: "w", explain: { en: "Growing = adding liquidity (QE); shrinking = draining it (QT).", vi: "Tăng = bơm thanh khoản (QE); giảm = rút thanh khoản (QT)." } }),
   breakeven: s({ id: "fred:T5YIFR", name: { en: "5y5y inflation expectation", vi: "Kỳ vọng lạm phát 5y5y" }, short: "5y5y", unit: "%", digits: 2, polarity: "neutral", delta: "abs", explain: { en: "Market's long-run inflation expectation; the Fed watches it closely.", vi: "Kỳ vọng lạm phát dài hạn của thị trường; Fed theo dõi sát." } }),
   cpi: s({
@@ -853,6 +859,7 @@ export const SERIES = {
     unit: "",
     digits: 1,
     scale: 1e-6,
+    intraday: true,
     polarity: "neutral",
     delta: "pct",
     price: true,

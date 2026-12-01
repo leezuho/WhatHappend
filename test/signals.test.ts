@@ -5,7 +5,7 @@ import { openDb } from "@/lib/db";
 import { getTile } from "@/lib/data/series";
 import { dayTs, upsertSeries, type Point } from "@/lib/sources/store";
 import { alertOf, findNotables, scoreOf } from "@/lib/signals/notable";
-import { computeRegime, mergeDaily } from "@/lib/signals/risk-regime";
+import { computeRegime, mergeDaily, weekdaysBetween } from "@/lib/signals/risk-regime";
 
 const DAY = 24 * 3600_000;
 
@@ -87,7 +87,8 @@ test("computeRegime v2: a level is judged against ten years, not the last one", 
 test("computeRegime v2: late readings count half, very late ones not at all; z is clamped to ±3", () => {
   const now = Date.now();
   const late = (days: number) => noisy(2, 0.2, [9]).map((p) => ({ ...p, ts: p.ts - days * DAY }));
-  const half = computeRegime({ vix: noisy(15, 2), credit: late(8) }, now);
+  // Ages count weekdays: 10 calendar days are 6 to 8 of them (credit is full weight to 5, half to 15).
+  const half = computeRegime({ vix: noisy(15, 2), credit: late(10) }, now);
   assert.deepEqual(
     half.components.map((c) => [c.key, c.weight]),
     [
@@ -96,7 +97,16 @@ test("computeRegime v2: late readings count half, very late ones not at all; z i
     ],
   );
   assert.equal(half.components[1].z, 3, "clamped");
-  assert.equal(computeRegime({ vix: noisy(15, 2), credit: late(20) }, now).regime, "unknown", "credit dropped, one gauge left");
+  assert.equal(computeRegime({ vix: noisy(15, 2), credit: late(25) }, now).regime, "unknown", "credit dropped, one gauge left");
+});
+
+test("weekdaysBetween: a reading's age in sessions, so a weekend does not age it", () => {
+  const d = (s: string) => Date.parse(`${s}T00:00:00Z`);
+  assert.equal(weekdaysBetween(d("2026-11-24"), d("2026-11-29") + 15 * 3600_000), 3, "Tue → Sun: Wed, Thu, Fri");
+  assert.equal(weekdaysBetween(d("2026-11-27"), d("2026-11-30")), 1, "Fri → Mon");
+  assert.equal(weekdaysBetween(d("2026-11-27"), d("2026-11-27") + 20 * 3600_000), 0, "same day");
+  assert.equal(weekdaysBetween(d("2026-11-02"), d("2026-11-30")), 20, "four weeks");
+  assert.equal(weekdaysBetween(d("2026-11-30"), d("2026-11-02")), 0);
 });
 
 test("computeRegime v2: credit divergence when HY widens 50 bp off its 3-month low while the S&P trends up", () => {

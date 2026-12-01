@@ -230,6 +230,10 @@ export function GoldTable({ v, lang, title = true }: { v: VietnamData; lang: Loc
   const goldProducts: Record<string, string> = d.vn.goldProducts;
   const sjc = v.gold.find((g) => g.code === "SJL1L10");
   const premium = sjc?.sell && v.worldGoldVnd ? sjc.sell - v.worldGoldVnd : null;
+  // Rows the fallback source could not refresh keep the time of their last price (lib/sources/sjc.ts, mergeGold).
+  const newest = Math.max(0, ...v.gold.map((g) => g.at ?? 0));
+  const older = (g: (typeof v.gold)[number]) => g.at !== undefined && newest - g.at > 30 * 60_000;
+  const sources = [...new Set(v.gold.map((g) => g.source))];
   return (
     <div className="flex flex-col gap-2">
       {title && <h3 className="text-xs font-semibold text-ink-2">{d.vn.gold}</h3>}
@@ -243,8 +247,11 @@ export function GoldTable({ v, lang, title = true }: { v: VietnamData; lang: Loc
         </thead>
         <tbody>
           {v.gold.map((g) => (
-            <tr key={g.code} className="border-t border-line">
-              <td className="py-1 text-ink-2">{goldProducts[g.code] ?? g.name}</td>
+            <tr key={g.code} className={clsx("border-t border-line", older(g) && "opacity-60")} title={older(g) ? d.vn.goldAsOf.replace("{t}", fmtDateTime(g.at!, lang)).replace("{src}", g.source) : undefined}>
+              <td className="py-1 text-ink-2">
+                {goldProducts[g.code] ?? g.name}
+                {older(g) && <span className="ml-1 text-[10px] text-muted">({fmtTime(g.at!, lang)})</span>}
+              </td>
               <td className="py-1 text-right text-ink">{mil(g.buy, lang)}</td>
               <td className="py-1 text-right font-medium text-ink">
                 {mil(g.sell, lang)}
@@ -272,7 +279,7 @@ export function GoldTable({ v, lang, title = true }: { v: VietnamData; lang: Loc
         </p>
       )}
       <p className="text-[10px] text-muted">
-        {d.vn.goldUnit} · {v.gold[0]?.source}
+        {d.vn.goldUnit} · {sources.join(", ")}
       </p>
     </div>
   );

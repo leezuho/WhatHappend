@@ -9,31 +9,71 @@ Rà toàn bộ code cùng `fetch_log` 7 ngày. Phần đã sửa ghi trong các 
 Cần quyết định:
 
 - [ ] **Bản tin AI khi model `brief` quá tải.** Từ 23/11 đến 29/11 không bản tin nào được viết (`gemini-flash-latest`: 503 "high demand", rồi hết 20 lượt/ngày); bản 30/11 là backfill tay. Đã sửa cách đếm lượt, bỏ retry ngầm của SDK, thêm timeout và không khởi động lúc máy vừa thức, nhưng nếu model vẫn quá tải thì vẫn không có bản tin. Hai hướng: cho `brief` lùi về model `fast` khi 503 hai lần liên tiếp (chân panel đã ghi tên model), hoặc dùng gói trả phí. `themes` đã có sẵn kiểu lùi này (`pickTier`).
-- [ ] **Giá vàng khi `vang.today` bị chặn** (`lib/sources/sjc.ts`): bản dự phòng PNJ thay danh sách 4 dòng bằng 2 dòng và vẫn báo ok; ngày 30/11, 15/18 lần chạy dùng dự phòng, ba series SJ9999/DOHNL/BTSJC đứng từ 08:00. Nên ghi đè lên danh sách cũ thay vì thay cả danh sách, và báo trạng thái "đang dùng dự phòng".
-- [ ] **`arena` khi thiếu trang `/rows`** (`lib/sources/arena.ts`): đang ghi log và chạy tiếp theo thiết kế, nhưng khi đó `ai_value` mất model hạng 101–300 và `ai_value_new` liệt kê model đã có điểm là "chưa chấm". 7 ngày qua chưa xảy ra. Hướng: thiếu trang thì giữ nguyên snapshot cũ.
-- [ ] **CPI Mỹ so cùng kỳ của tháng 10/2026.** FRED không có số tháng 10/2025 (BLS bỏ kỳ đó), nên `yoyOf` (`lib/data/series.ts`) bỏ luôn tháng 10/2026: tile CPI, CPI lõi, phân rã lạm phát và hai chỉ số của chủ đề "Lạm phát Mỹ và Fed" vẫn đứng ở tháng 9 dù chỉ số tháng 10 đã lưu. Khi tháng 11 về, "thay đổi so với kỳ trước" sẽ là chênh lệch hai tháng. Hướng: nội suy mức gốc từ tháng 9 và 11/2025 rồi đánh dấu "≈", hoặc ít nhất ghi rõ kỳ mới nhất chưa tính được. `actualValue` trong `lib/sources/calendar.ts` dùng cùng phép khớp tháng.
+- [x] **Giá vàng khi `vang.today` bị chặn** (`lib/sources/sjc.ts`): bản dự phòng PNJ thay danh sách 4 dòng bằng 2 dòng và vẫn báo ok; ngày 30/11, 15/18 lần chạy dùng dự phòng, ba series SJ9999/DOHNL/BTSJC đứng từ 08:00. Nên ghi đè lên danh sách cũ thay vì thay cả danh sách, và báo trạng thái "đang dùng dự phòng".
+
+  Xong 2026-12-01 (LLDD 02 §7.2, LLDD 03 §2.2): khi dùng PNJ, hai dòng của PNJ được đặt lên danh sách cũ (`mergeGold`); dòng PNJ không có giữ giá và giờ của lần đọc cuối, tối đa một ngày, panel làm mờ và ghi giờ cạnh tên. Nguồn vẫn ok nhưng ghi chú `vang.today unavailable, PNJ fallback; … as of …` vào `source_status.error`; panel hiện chấm vàng thay chấm xanh, tooltip là ghi chú (cơ chế chung "chạy được một phần", LLDD 03 §2.2). Ngày 1/12 vang.today vẫn `ECONNRESET` từ máy này.
+- [x] **`arena` khi thiếu trang `/rows`** (`lib/sources/arena.ts`): đang ghi log và chạy tiếp theo thiết kế, nhưng khi đó `ai_value` mất model hạng 101–300 và `ai_value_new` liệt kê model đã có điểm là "chưa chấm". 7 ngày qua chưa xảy ra. Hướng: thiếu trang thì giữ nguyên snapshot cũ.
+
+  Xong 2026-12-01 (LLDD 02 §8b.x): thiếu một trang mà đã có snapshot thì nguồn FAIL và giữ nguyên `ai_value`, `ai_value_new`; chưa có snapshot nào thì ghi phần đã đọc.
+- [x] **CPI Mỹ so cùng kỳ của tháng 10/2026.** FRED không có số tháng 10/2025 (BLS bỏ kỳ đó), nên `yoyOf` (`lib/data/series.ts`) bỏ luôn tháng 10/2026: tile CPI, CPI lõi, phân rã lạm phát và hai chỉ số của chủ đề "Lạm phát Mỹ và Fed" vẫn đứng ở tháng 9 dù chỉ số tháng 10 đã lưu. Khi tháng 11 về, "thay đổi so với kỳ trước" sẽ là chênh lệch hai tháng. Hướng: nội suy mức gốc từ tháng 9 và 11/2025 rồi đánh dấu "≈", hoặc ít nhất ghi rõ kỳ mới nhất chưa tính được. `actualValue` trong `lib/sources/calendar.ts` dùng cùng phép khớp tháng.
+
+  Xong 2026-12-01 (LLDD 04 §5): `yoyOf` lấy trung bình nhân tháng 9 và 11/2025 làm mốc gốc, điểm mang `est`; ô KPI và danh sách CPI theo nhóm in "≈" kèm tooltip giải thích. Ngày 1/12: CPI ≈3,95% và CPI lõi ≈2,77% cho tháng 10. `actualValue` của lịch giữ nguyên, tức không đưa số ước tính ra so với dự báo.
 - [ ] **Quote VIX sai lúc 12:30 trưa.** Bảng `changes` có 7 dòng `vix:day:-` từ −44% đến −53% (12–27/11, 05:23–05:43 UTC, trước giờ giao dịch). Bộ lọc giá 0 thêm ngày 30/11 xử lý được lợi suất 10 năm (7 dòng z khoảng −110) nhưng không bắt được ca này vì giá khác 0. Hướng: chỉ tin `change` của quote khi `price − change` khớp một mức đóng cửa gần đây, hoặc chỉ ghi biến động khi nó còn nguyên ở lần chạy sau.
-- [ ] **Giá vàng SJC lưu theo giờ nhưng khai là chuỗi ngày** (`config/series.ts`, `sjcGold`): mức đổi trên tile là so với giờ trước; 94% bước theo giờ bằng 0 nên mỗi lần đổi giá thành "biến động bất thường" (6 dòng trong `changes`, z tới −7,3); phép thử đỉnh/đáy 1 năm chạy trên 30 ngày dữ liệu. Hướng: gom về giá cuối mỗi ngày Hà Nội (`dailyLast` có sẵn) trước khi tính tile và điểm đáng chú ý. `gdpnow` cũng khai ngày trong khi lưu theo quý.
-- [ ] **Trạng thái chủ đề chưa có vùng đệm** (`lib/data/themes.ts`, `statusOf`): năng lượng đổi hạ nhiệt → đi ngang ở −0,4998 rồi về lại hạ nhiệt ở −0,5033 trong 75 phút ngày 18/11. Hướng: bật ở ±0,5, tắt ở ±0,35. Liên quan: nhật ký bỏ lặp theo đích đến, nên A → B → A → B trong 24 giờ để lại dòng cuối trái với trạng thái thật.
-- [ ] **Ngày công bố của Cục Thống kê**: `GSO_RELEASE_DAY = 6` (`config/vietnam.ts`) nhưng 8 báo cáo gần nhất đăng ngày 3–4; lịch và bản tin đang đặt kỳ tới vào Chủ nhật 6/12/2026.
-- [ ] **Trọng số theo tuổi dữ liệu của Risk Regime tính bằng ngày lịch**: qua cuối tuần `BAA10Y` (số mới nhất 24/11) tụt còn nửa trọng số, điểm tăng 0,34 → 0,45 (28 → 29/11) dù không có số mới. Hướng: tính tuổi theo ngày làm việc; cần chạy lại phép kiểm lịch sử của LLDD 06 trước khi đổi.
+- [x] **Giá vàng SJC lưu theo giờ nhưng khai là chuỗi ngày** (`config/series.ts`, `sjcGold`): mức đổi trên tile là so với giờ trước; 94% bước theo giờ bằng 0 nên mỗi lần đổi giá thành "biến động bất thường" (6 dòng trong `changes`, z tới −7,3); phép thử đỉnh/đáy 1 năm chạy trên 30 ngày dữ liệu. Hướng: gom về giá cuối mỗi ngày Hà Nội (`dailyLast` có sẵn) trước khi tính tile và điểm đáng chú ý. `gdpnow` cũng khai ngày trong khi lưu theo quý.
+
+  Xong 2026-12-01 (LLDD 04 §5): `intraday` trong `SeriesDef`, `displayPoints` lấy giá cuối mỗi ngày Hà Nội (`lastPerDay`) trước khi tính ô, drawer và "Điểm đáng chú ý"; ngày 1/12 ô SJC −0,59% so với hôm qua, không còn nằm trong điểm đáng chú ý. Đỉnh/đáy 1 năm chỉ xét khi đủ 120 ngày. `gdpnow` khai `freq: "q"`.
+- [x] **Trạng thái chủ đề chưa có vùng đệm** (`lib/data/themes.ts`, `statusOf`): năng lượng đổi hạ nhiệt → đi ngang ở −0,4998 rồi về lại hạ nhiệt ở −0,5033 trong 75 phút ngày 18/11. Hướng: bật ở ±0,5, tắt ở ±0,35. Liên quan: nhật ký bỏ lặp theo đích đến, nên A → B → A → B trong 24 giờ để lại dòng cuối trái với trạng thái thật.
+
+  Xong 2026-12-01 (LLDD 04 §3): bật ở ±0,5, tắt ở ±0,35 (`HEAT_OFF`); trạng thái trước là trạng thái worker lưu ở `kv['changes:state']`, nên web, worker và ghi chú AI thấy cùng một trạng thái. Nhật ký so một chủ đề (và regime) với dòng mới nhất của chính nó thay vì bỏ mọi lần lặp cùng đích trong 24 giờ, nên A → B → A → B kết thúc ở B.
+- [x] **Ngày công bố của Cục Thống kê**: `GSO_RELEASE_DAY = 6` (`config/vietnam.ts`) nhưng 8 báo cáo gần nhất đăng ngày 3–4; lịch và bản tin đang đặt kỳ tới vào Chủ nhật 6/12/2026.
+
+  Xong 2026-12-01: `GSO_RELEASE_DAY = 3`. Ngày đăng `nso` lưu: báo cáo tháng 2/2026 ra 6/3, quý I ra 4/4, mọi báo cáo sau ra ngày 3. Kỳ tới là thứ Năm 3/12/2026.
+- [x] **Trọng số theo tuổi dữ liệu của Risk Regime tính bằng ngày lịch**: qua cuối tuần `BAA10Y` (số mới nhất 24/11) tụt còn nửa trọng số, điểm tăng 0,34 → 0,45 (28 → 29/11) dù không có số mới. Hướng: tính tuổi theo ngày làm việc; cần chạy lại phép kiểm lịch sử của LLDD 06 trước khi đổi.
+
+  Xong 2026-12-01 (LLDD 06 §3, §7): tuổi tính bằng ngày làm việc (`weekdaysBetween`), `fsi` 10 ngày làm việc thay cho 14 ngày lịch. Chạy lại phép kiểm lịch sử trước và sau khi đổi: 8 ngày lịch sử giữ nguyên trạng thái và điểm; chỉ 29/11–1/12/2026 đổi (29/11: 0,50 → 0,39, `credit` đủ trọng số). Phần còn lại của bước tăng ngày 29/11 là nến Chủ nhật "ma" của DXY, cũng đã bỏ (mục Yahoo bên dưới). Ngày lễ Mỹ chưa được trừ.
 - [ ] **Lãi suất liên ngân hàng thứ Sáu**: chỉ có trong bản tin tuần của Thời báo Ngân hàng, mà số ở đó lệch với bản tin ngày (LLDD 02 §7.4d), nên thứ Sáu chưa có điểm. Cần nguồn khác nếu muốn đủ 5 phiên.
 
 Nhỏ hơn, chưa làm:
 
-- [ ] Lịch khai tay sắp hết: Bank Indonesia đến 16/12/2026, Banxico 17/12/2026, RBI 5/2/2027; ngày nghỉ Việt Nam chưa có 2028. Hết danh sách thì mục đó lặng lẽ biến khỏi lịch (không lỗi, không ngày sai). Nên có một dòng kiểm tra báo khi danh sách còn dưới N ngày.
-- [ ] Cảnh báo Telegram (chưa bật): chênh lệch SJC so với hôm qua dùng giá vàng thế giới còn chạy tới hết ngày New York, nên biến động giữa nửa đêm và trưa Hà Nội bị bỏ sót hoặc báo ngược; khoá sự cố đám mây là hash của tiêu đề và vùng, đổi vùng là báo lại. Lãi suất NHNN dùng cho trần biên độ chưa có giới hạn độ cũ.
-- [ ] Yahoo giữ nến Chủ nhật "ma" cho `GC=F`, `BZ=F`, `DX-Y.NYB`, `USDVND=X` (ví dụ vàng 22/11 = 3610,7 giữa 3515,4 và 3651,4); chúng thành mốc tính 1 tuần vào Chủ nhật và được đếm là phiên của thước đo DXY.
-- [ ] `changes`: trạng thái "unknown" ghi đè trạng thái đã biết, nên trung tính → unknown → né rủi ro không được ghi. `oecd:CLI:EA20` không có dữ liệu và không có nguồn thay, ô đó luôn trống.
-- [ ] Nguồn chạy được một phần vẫn báo ok (`fred`, `imf`, `oecd`, `bis`, `pkgtrends`): một series lỗi mọi lần chạy chỉ hiện ở log. 7/26 lần chạy `fred` ok trong tuần thiếu 5–8 series (tạm thời). Hướng: ghi chú "thiếu N" vào `source_status.error` trong khi vẫn ok.
-- [ ] Danh sách rỗng thay danh sách cũ mà không báo lỗi ở `hackernews`, `who`, `launches`, `wikipedia`, `kalshi`, `polymarket` và `replaceEvents` của `usgs`, `eonet`, `gdacs`. Chưa xảy ra trong 7 ngày.
-- [ ] `scripts/apply-backfill.mjs`: không biết worker đang chạy dở nguồn nào (lần chạy thành công sau đó sẽ ghi đè bản tay); file undo chỉ ghi ở lần áp đầu; undo bản tin dựa vào `payload.model` mà bước kiểm tra không bắt buộc; `checkedWeek`, `watch[]`, `sources[]` chưa được kiểm.
-- [ ] Sự kiện GDACS kéo dài (hạn hán bắt đầu từ nhiều tháng trước) không lên bản đồ: `ts` là ngày bắt đầu, bản đồ chỉ lấy 14 ngày.
-- [ ] Yahoo: quote `KC=F` (cà phê) cũ 115 giờ trong khi lịch sử ngày có 27/11; `INR=X` thiếu quote 158 lần từ 17/11.
-- [ ] `gpr` (bản ngày) chưa có kiểm tra độ trễ như `gprc`, `cot`, `mospi`; số mới nhất 23/11.
-- [ ] Giao diện tối: hai bản đồ tải nền sáng trước rồi mới đổi sang nền tối (`lib/use-theme.ts` trả "light" lúc hydrate).
-- [ ] `getRegime` tính lại z-score 10 năm ở mọi lần tải của cả 5 trang (20 ms); `getThemes` 25 ms. Có thể để worker ghi sẵn vào `kv`.
-- [ ] Chuỗi còn viết thẳng trong component: `" tỷ $"`/`"B"` ở `TileDetail.tsx`, ngày dạng `2026-11-22` ở ghi chú bảng model AI (`TechPanels.tsx`); nhãn Kalshi "Above 4.00%" chưa dịch.
+- [x] Lịch khai tay sắp hết: Bank Indonesia đến 16/12/2026, Banxico 17/12/2026, RBI 5/2/2027; ngày nghỉ Việt Nam chưa có 2028. Hết danh sách thì mục đó lặng lẽ biến khỏi lịch (không lỗi, không ngày sai). Nên có một dòng kiểm tra báo khi danh sách còn dưới N ngày.
+
+  Xong 2026-12-01 (LLDD 02 §5.2): `calendarRunway` chạy trong nguồn `calendar`; danh sách nào hết trong 60 ngày thì nguồn ghi chú (LLDD 03 §2.2) và các panel lịch hiện chấm vàng, tooltip nêu file cần sửa. Ngày 1/12 báo Bank Indonesia (16/12) và Banxico (17/12); tìm 1/12, cả hai chưa công bố lịch 2027.
+- [x] Cảnh báo Telegram (chưa bật): chênh lệch SJC so với hôm qua dùng giá vàng thế giới còn chạy tới hết ngày New York, nên biến động giữa nửa đêm và trưa Hà Nội bị bỏ sót hoặc báo ngược; khoá sự cố đám mây là hash của tiêu đề và vùng, đổi vùng là báo lại. Lãi suất NHNN dùng cho trần biên độ chưa có giới hạn độ cũ.
+
+  Xong 2026-12-01 (LLDD 03 §9): `sjc` ghi `calc:SJC_PREMIUM` mỗi giờ (giá SJC trừ giá thế giới tính từ quote cùng lúc), cảnh báo so với điểm cách 24 giờ (± 3 giờ). Khoá sự cố đám mây là hash của tiêu đề và giờ bắt đầu. Tỷ giá trung tâm cũ hơn 7 ngày thì không tính trần.
+- [x] Yahoo giữ nến Chủ nhật "ma" cho `GC=F`, `BZ=F`, `DX-Y.NYB`, `USDVND=X` (ví dụ vàng 22/11 = 3610,7 giữa 3515,4 và 3651,4); chúng thành mốc tính 1 tuần vào Chủ nhật và được đếm là phiên của thước đo DXY.
+
+  Xong 2026-12-01 (LLDD 02 §2.1): `sessionBars` bỏ nến thứ Bảy, Chủ nhật trừ crypto, và mỗi lần lấy lịch sử xoá nến cuối tuần đã lưu của mã không phải crypto.
+- [x] `changes`: trạng thái "unknown" ghi đè trạng thái đã biết, nên trung tính → unknown → né rủi ro không được ghi. `oecd:CLI:EA20` không có dữ liệu và không có nguồn thay, ô đó luôn trống.
+
+  Xong 2026-12-01: `stateOf` giữ trạng thái đã biết khi lần đọc là "unknown", nên trung tính → unknown → né rủi ro được ghi là trung tính → né rủi ro. `oecd:CLI:EA20`: không đổi, OECD không có CLI cho khu vực euro (đã nằm trong `skip`), ô vẫn trống.
+- [x] Nguồn chạy được một phần vẫn báo ok (`fred`, `imf`, `oecd`, `bis`, `pkgtrends`): một series lỗi mọi lần chạy chỉ hiện ở log. 7/26 lần chạy `fred` ok trong tuần thiếu 5–8 series (tạm thời). Hướng: ghi chú "thiếu N" vào `source_status.error` trong khi vẫn ok.
+
+  Xong 2026-12-01 (LLDD 03 §2.2): `SourceContext.note()`; lần chạy tốt có ghi chú lưu vào `source_status.error` với `ok = 1`, panel hiện chấm vàng. Dùng ở `fred`, `imf`, `oecd`, `bis`, `pkgtrends`, `imfcpi`, `sjc`, `calendar`. `oecd` thêm Nhật vào `skip` của CPI (log "nothing for JPN" mỗi lần chạy).
+- [x] Danh sách rỗng thay danh sách cũ mà không báo lỗi ở `hackernews`, `who`, `launches`, `wikipedia`, `kalshi`, `polymarket` và `replaceEvents` của `usgs`, `eonet`, `gdacs`. Chưa xảy ra trong 7 ngày.
+
+  Xong 2026-12-01 (LLDD 03 §6): `nonEmpty` ở cả 9 nguồn; danh sách rỗng thì FAIL và giữ danh sách cũ. `wikipedia` vi chỉ kiểm danh sách thô, vì bộ lọc tăng đột biến có thể không còn bài nào vào ngày yên ắng; `gdacs` chỉ FAIL khi cả hai truy vấn cùng rỗng.
+- [x] `scripts/apply-backfill.mjs`: không biết worker đang chạy dở nguồn nào (lần chạy thành công sau đó sẽ ghi đè bản tay); file undo chỉ ghi ở lần áp đầu; undo bản tin dựa vào `payload.model` mà bước kiểm tra không bắt buộc; `checkedWeek`, `watch[]`, `sources[]` chưa được kiểm.
+
+  Xong 2026-12-01: cảnh báo khi worker đang chạy (DB không ghi lần chạy đang dở, nên chỉ cảnh báo được); file undo được gộp qua các lần áp (giữ trạng thái gốc, thêm phần mới thay lần đầu, mỗi dòng `source_status` mang `appliedAt` của lần áp đó); undo bản tin so `model` của từng ngôn ngữ (bước kiểm tra bắt buộc có) thay cho `payload.model`; kiểm `checkedWeek` (đúng dạng, không trước `week`), `watch[]` là chuỗi, `sources[]` có `title`, `url`, `source`.
+- [x] Sự kiện GDACS kéo dài (hạn hán bắt đầu từ nhiều tháng trước) không lên bản đồ: `ts` là ngày bắt đầu, bản đồ chỉ lấy 14 ngày.
+
+  Xong 2026-12-01 (LLDD 02 §4.2): `ts` là `todate` (đợt cập nhật mới nhất, bỏ qua nếu ở tương lai). Ngày 1/12 bốn đợt hạn hán mức cam (từ 2022, 12/2025, 4/2026, 5/2026; cập nhật 25–28/11) lên bản đồ.
+- [x] Yahoo: quote `KC=F` (cà phê) cũ 115 giờ trong khi lịch sử ngày có 27/11; `INR=X` thiếu quote 158 lần từ 17/11.
+
+  Xong 2026-12-01 (LLDD 02 §2.1): nguyên nhân của `INR=X` (và `JPY=X`, `CAD=X`… thỉnh thoảng) là Yahoo trả quote dưới tên `USDINR=X`; `requestedSymbol` đưa về mã đã hỏi và mỗi lần chạy xoá dòng `quotes` không còn trong cấu hình (11 dòng `yahoo:USD…=X`). Quote cũ hơn một ngày và cũ hơn nến ngày mới nhất được thay bằng quote dựng từ hai nến cuối (`quoteFromBars`).
+- [x] `gpr` (bản ngày) chưa có kiểm tra độ trễ như `gprc`, `cot`, `mospi`; số mới nhất 23/11.
+
+  Xong 2026-12-01 (LLDD 02 §2.5): ngày mới nhất cũ hơn 14 ngày thì vẫn ghi số nhưng FAIL. Ngày 1/12 số mới nhất là 30/11.
+- [x] Giao diện tối: hai bản đồ tải nền sáng trước rồi mới đổi sang nền tối (`lib/use-theme.ts` trả "light" lúc hydrate).
+
+  Xong 2026-12-01 (LLDD 04 §6): `useMountedTheme()` trả `null` cho tới khi hydrate xong; `MapView` và `WorldChoropleth` chỉ tạo bản đồ khi đã biết theme (và phép chiếu) thật.
+- [x] `getRegime` tính lại z-score 10 năm ở mọi lần tải của cả 5 trang (20 ms); `getThemes` 25 ms. Có thể để worker ghi sẵn vào `kv`.
+
+  Xong 2026-12-01 (LLDD 04 §5): không ghi vào `kv` mà giữ kết quả trong bộ nhớ của web tối đa 1 phút khi chưa series nào được ghi (`memoView`), cho cả `getRegime` và `getThemes`.
+- [x] Chuỗi còn viết thẳng trong component: `" tỷ $"`/`"B"` ở `TileDetail.tsx`, ngày dạng `2026-11-22` ở ghi chú bảng model AI (`TechPanels.tsx`); nhãn Kalshi "Above 4.00%" chưa dịch.
+
+  Xong 2026-12-01: `detail.billionUsd`, ngày bảng xếp hạng qua `fmtDate`, nhãn mức Kalshi dựng từ `strike` (`prediction.above`: "Trên 4,00%").
 
 Dữ liệu trong DB hiện tại (không tự sửa):
 
@@ -230,7 +270,7 @@ Phase 2 (sáu panel theo chủ đề và Lịch vĩ mô) xong ngày 2026-11-09. 
 - [x] **Thất nghiệp tháng của Brazil** (2026-11-10): nguồn `ibge` (API SIDRA của IBGE, không cần key, bình quân trượt 3 tháng, đến 9/2026: 5,2%), ở cột thất nghiệp của bảng sức khoẻ và small multiples. Số chưa điều chỉnh mùa vụ nên màu so cùng tháng năm trước (`uneNsa`); nếu dùng quy tắc Sahm thì quý I nào cũng báo động nhầm (3/2026 là +1,0 điểm % so với đáy dù giảm so cùng kỳ).
 - [x] **Thất nghiệp tháng của Ấn Độ:** PLFS hằng tháng của MoSPI có sẵn và không cần key (`api.mospi.gov.in`, từ 4/2025, 9/2026: 5,0%), nhưng server không hỗ trợ secure renegotiation nên Node báo `ERR_SSL_UNSAFE_LEGACY_RENEGOTIATION_DISABLED` (curl thì chạy). **Cần người dùng quyết** có bật `SSL_OP_LEGACY_SERVER_CONNECT` riêng cho host này không (nới TLS, giống ca chứng chỉ của `hnx.vn`). URL và bộ lọc đã chốt (LLDD 02 §2.11); quyết xong thì nguồn chỉ khoảng 50 dòng, cùng kiểu `ibge`, khai `une: "mospi:UNE:IND"` cho Ấn Độ. Xong 2026-11-12: người dùng chọn nới TLS riêng cho host này; nguồn `mospi` (LLDD 02 §2.11b) gọi qua một `https.Agent` riêng, 17 tháng (4/2025–9/2026, thiếu 3/2026), Ấn Độ có `uneNsa` như Brazil.
 - [ ] **Thất nghiệp tháng của Trung Quốc, Indonesia, Việt Nam:** không có nguồn. NBS chặn (403 WAF), DBnomics NBS dừng ở 6/2026, ILOSTAT không có từ 2025; Indonesia chỉ công bố tháng 2 và 8, Việt Nam theo quý. Đang dùng ước tính năm của IMF.
-- [ ] **Lịch NHTW:** thêm ngày 2027 của Bank Indonesia và Banxico (thường công bố tháng 12) và của RBI từ tháng 4/2027 (thường công bố tháng 3) vào `config/central-banks.ts`. Kiểm tra 2026-11-10: cả BI lẫn Banxico chưa công bố lịch 2027 (lịch 2026 của BI ra ngày 23/12/2025). Ngày LPR đang chỉ lùi qua cuối tuần, chưa tính ngày lễ Trung Quốc; đến hết 2027 không có ngày 20 nào rơi vào kỳ nghỉ lễ (kiểm tra 2026-11-09), nên chưa cần làm trước khi Trung Quốc công bố lịch nghỉ 2028.
+- [ ] **Lịch NHTW:** thêm ngày 2027 của Bank Indonesia và Banxico (thường công bố tháng 12) và của RBI từ tháng 4/2027 (thường công bố tháng 3) vào `config/central-banks.ts`. Kiểm tra 2026-11-10: cả BI lẫn Banxico chưa công bố lịch 2027 (lịch 2026 của BI ra ngày 23/12/2025). Kiểm tra lại 2026-12-01: vẫn chưa; từ nay panel lịch hiện chấm vàng khi lịch của một ngân hàng còn dưới 60 ngày (`calendarRunway`). Ngày LPR đang chỉ lùi qua cuối tuần, chưa tính ngày lễ Trung Quốc; đến hết 2027 không có ngày 20 nào rơi vào kỳ nghỉ lễ (kiểm tra 2026-11-09), nên chưa cần làm trước khi Trung Quốc công bố lịch nghỉ 2028.
 
 ## Trang Vĩ mô thế giới: Phase 3
 

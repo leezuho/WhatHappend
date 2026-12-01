@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SOURCE_META } from "@/config/sources";
 import { fetchJson } from "./http";
-import { replaceItems } from "./store";
+import { nonEmpty, replaceItems } from "./store";
 import type { Source } from "./types";
 
 // Polymarket (Gamma API): the most-traded open geopolitics and economy events.
@@ -97,11 +97,11 @@ export const polymarket: Source = {
         if (!byId.has(id)) byId.set(id, { tag, e });
       }
     }
-    const crypto = (await fetchJson(eventsUrl("crypto", 40), Resp, { timeoutMs: 30_000 })).map((e) => ({ tag: "crypto", e }));
+    const crypto = nonEmpty(await fetchJson(eventsUrl("crypto", 40), Resp, { timeoutMs: 30_000 }), "Polymarket crypto events").map((e) => ({ tag: "crypto", e }));
     const now = Date.now();
     const longDated = (e: Ev) => !e.endDate || Date.parse(e.endDate) - now > MIN_CRYPTO_HORIZON;
     return (
-      replaceItems(db, "polymarket", toItems([...byId.values()], 12)) +
+      replaceItems(db, "polymarket", nonEmpty(toItems([...byId.values()], 12), "Polymarket geopolitics and economy markets")) +
       replaceItems(db, "polymarket_crypto", toItems(crypto, 8, longDated))
     );
   },

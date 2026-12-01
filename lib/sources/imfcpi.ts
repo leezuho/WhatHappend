@@ -48,7 +48,7 @@ export function parseImfCpiCsv(text: string): Map<string, Point[]> {
 export const imfcpi: Source = {
   id: "imfcpi",
   ...SOURCE_META.imfcpi,
-  async run({ db, log }) {
+  async run({ db, note }) {
     const areas = MACRO_COUNTRIES.map((c) => c.imf);
     const start = `${new Date().getUTCFullYear() - YEARS_BACK}-01`;
     const url = `${BASE}/${areas.map(theirs).join("+")}.CPI+HICP._T.YOY_PCH_PA_PT.M?startPeriod=${start}&detail=dataonly`;
@@ -62,7 +62,7 @@ export const imfcpi: Source = {
       if (points) written += upsertSeries(db, imfCpiId(a), "imfcpi", points);
     }
     const missing = areas.filter((a) => !byArea.has(theirs(a)));
-    if (missing.length) log(`nothing for ${missing.join(", ")}`);
+    if (missing.length) note(`nothing for ${missing.join(", ")}`);
     return written;
   },
 };

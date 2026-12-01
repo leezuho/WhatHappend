@@ -44,6 +44,8 @@ export interface PanelStatus {
   lastOk: number | null;
   stale: boolean;
   failing: { source: string; error: string | null }[];
+  /** Sources whose last run was good but partial: a series missing, a fallback used (LLDD 03 §2.2). */
+  partial: { source: string; note: string }[];
   missingKey: string[];
 }
 
@@ -65,14 +67,16 @@ export async function getPanelStatus(ids: SourceId[]): Promise<PanelStatus> {
   let lastOk: number | null = null;
   let stale = false;
   const failing: PanelStatus["failing"] = [];
+  const partial: PanelStatus["partial"] = [];
   for (const id of ids) {
     const r = byId.get(id);
     if (!r) continue;
     if (r.last_ok && (!lastOk || r.last_ok > lastOk)) lastOk = r.last_ok;
     if (!r.ok) failing.push({ source: id, error: r.error });
+    else if (r.error) partial.push({ source: id, note: r.error });
     if (!r.last_ok || now - r.last_ok > 3 * sourceMeta(id).intervalMs) stale = true;
   }
-  return { lastOk, stale: stale || failing.length > 0, failing, missingKey: [...new Set(missingKey)] };
+  return { lastOk, stale: stale || failing.length > 0, failing, partial, missingKey: [...new Set(missingKey)] };
 }
 
 /** Is the worker running, and running the code and sources this web build knows? */
@@ -396,9 +400,26 @@ export async function getHistory(ids: string[], days = 365): Promise<Record<stri
   return Object.fromEntries(ids.map((id) => [id, getPoints(db, id, since)]));
 }
 
+/**
+ * A view computed from many series, kept for up to a minute while no series has been written: the regime's ten-year
+ * z-scores took about 20 ms and the themes 25 ms, on every load of each of the five pages (TopBar badge, overview).
+ */
+function memoView<T>(compute: (db: ReturnType<typeof getDb>, now: number) => T): () => T {
+  let held: { at: number; stamp: number; value: T } | null = null;
+  return () => {
+    const db = getDb();
+    const now = Date.now();
+    const { stamp } = db.prepare("SELECT COALESCE(MAX(updated_at), 0) AS stamp FROM series").get() as { stamp: number };
+    if (!held || held.stamp !== stamp || now - held.at >= 60_000 || now < held.at) held = { at: now, stamp, value: compute(db, now) };
+    return held.value;
+  };
+}
+
+const regimeView = memoView((db, now) => regimeFromDb(db, now));
+
 export async function getRegime(): Promise<RegimeResult> {
   await connection();
-  return regimeFromDb(getDb());
+  return regimeView();
 }
 
 export interface TickerItem {
@@ -513,12 +534,13 @@ export async function getHighlights(lang: Locale): Promise<{ items: Highlight[];
 // ---------------------------------------------------------------- dominant themes
 
 /** The overview's dominant themes (config/themes.ts) with their AI notes, if any. */
+const themesView = memoView((db, now) => ({ themes: themeStates(db, now), now }));
+
 export async function getThemes(): Promise<{ themes: ThemeState[]; notes: StoredThemeNotes | null; hasKey: boolean; now: number }> {
   await connection();
-  const db = getDb();
-  const now = Date.now();
-  const row = db.prepare("SELECT value FROM kv WHERE key = ?").get(THEME_NOTES_KEY) as { value: string | null } | undefined;
-  return { themes: themeStates(db, now), notes: parseThemeNotes(row?.value), hasKey: isAiConfigured(), now };
+  const row = getDb().prepare("SELECT value FROM kv WHERE key = ?").get(THEME_NOTES_KEY) as { value: string | null } | undefined;
+  const { themes, now } = themesView();
+  return { themes, notes: parseThemeNotes(row?.value), hasKey: isAiConfigured(), now };
 }
 
 /** The change log of the last two weeks for "What's new since last time"; the browser keeps what is newer than the last visit. */

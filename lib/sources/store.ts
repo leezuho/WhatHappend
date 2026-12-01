@@ -118,6 +118,16 @@ export function replaceEvents(db: DatabaseSync, source: string, events: EventRow
   });
 }
 
+/**
+ * `list`, or an error when it is empty. For feeds that always have entries (the HN front page, open EONET events, a
+ * week of M4.5+ quakes): an empty answer is a broken feed, and replacing the stored list with it would empty the panel
+ * without a word. Throwing keeps the previous list and marks the source failed.
+ */
+export function nonEmpty<T>(list: T[], what: string): T[] {
+  if (!list.length) throw new Error(`${what}: empty list; kept the previous one`);
+  return list;
+}
+
 export function hashId(input: string): string {
   return createHash("sha1").update(input).digest("hex").slice(0, 16);
 }

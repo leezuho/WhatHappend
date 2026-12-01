@@ -34,6 +34,16 @@ const MAX_Z = 3;
 const MAX_DAILY_AGE_DAYS = 10;
 /** Mean heat at or beyond which a theme is heating up (or, negative, cooling). */
 export const HEAT_ON = 0.5;
+/**
+ * A theme already heating (cooling) stays so until its heat falls back inside this. With one line, energy went
+ * cooling → steady at −0.4998 and back to cooling at −0.5033 within 75 minutes on 18 November 2026.
+ */
+export const HEAT_OFF = 0.35;
+/**
+ * Where the worker keeps what it last saw (CHANGES_STATE_KEY in lib/data/changes.ts, which imports this module):
+ * its `themes` are the statuses the hold in statusOf starts from, on the web and in the worker alike.
+ */
+const WATCH_STATE_KEY = "changes:state";
 const NEWS_DAYS = 7;
 const LATEST_WINDOW = 2 * DAY;
 const LATEST_N = 3;
@@ -188,9 +198,23 @@ export function readGauge(db: DatabaseSync, g: ThemeGauge, now: number): GaugeRe
   return { ...base, value: last.value, ts: last.ts, change: cur?.v ?? null, from: cur?.from ?? null, heat, spark };
 }
 
-export function statusOf(heat: number | null): ThemeStatus {
+/** Status from heat: ±HEAT_ON to start heating or cooling, back inside ±HEAT_OFF to stop (`prev`: the status last seen). */
+export function statusOf(heat: number | null, prev?: ThemeStatus): ThemeStatus {
   if (heat === null) return "unknown";
+  if (prev === "heating" && heat >= HEAT_OFF) return "heating";
+  if (prev === "cooling" && heat <= -HEAT_OFF) return "cooling";
   return heat >= HEAT_ON ? "heating" : heat <= -HEAT_ON ? "cooling" : "steady";
+}
+
+/** The statuses the worker saw on its last run, by theme id; empty before its first. */
+export function lastStatuses(db: DatabaseSync): Record<string, ThemeStatus> {
+  const row = db.prepare("SELECT value FROM kv WHERE key = ?").get(WATCH_STATE_KEY) as { value: string | null } | undefined;
+  try {
+    const themes = (JSON.parse(row?.value ?? "{}") as { themes?: unknown }).themes;
+    return themes && typeof themes === "object" ? (themes as Record<string, ThemeStatus>) : {};
+  } catch {
+    return {};
+  }
 }
 
 /** Mean heat of the gauges that have one; null with fewer than two (one number is not a theme). */
@@ -345,7 +369,7 @@ function themeMarkets(rows: MarketRow[], re: RegExp | undefined, now: number): T
 
 // ---------------------------------------------------------------- all themes
 
-export function themeStates(db: DatabaseSync, now = Date.now(), themes: ThemeDef[] = THEMES): ThemeState[] {
+export function themeStates(db: DatabaseSync, now = Date.now(), themes: ThemeDef[] = THEMES, prev: Record<string, ThemeStatus> = lastStatuses(db)): ThemeState[] {
   const articles = db
     .prepare(
       `SELECT id, url, source, lang, region, topic, title, title_en, title_vi, title_key, published_at
@@ -360,7 +384,7 @@ export function themeStates(db: DatabaseSync, now = Date.now(), themes: ThemeDef
     return {
       def,
       heat,
-      status: statusOf(heat),
+      status: statusOf(heat, prev[def.id]),
       gauges: gauges.filter((g): g is GaugeReading => g !== null),
       facts: facts(def.facts),
       vietnam: def.vietnam

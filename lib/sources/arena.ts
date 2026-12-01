@@ -9,9 +9,11 @@ import type { Source } from "./types";
 // leaderboard (published as a Hugging Face dataset; lmarena.ai itself sits
 // behind Cloudflare), joined with OpenRouter's prices. The datasets-server's
 // cached first rows are the top 100 of the overall ranking; ranks 101–300 come
-// from its /rows endpoint, which sometimes answers 5xx, so those pages are
-// best effort. They matter: a new lab's small or mid-size model, and a new
-// flagship still collecting votes, often sit below rank 100.
+// from its /rows endpoint, which sometimes answers 5xx. They matter: a new
+// lab's small or mid-size model, and a new flagship still collecting votes,
+// often sit below rank 100. Without them the chart would lose those models and
+// the "not rated yet" list would name models that do have a rating, so a run
+// that misses a page keeps the stored snapshot (and fails) when there is one.
 //
 // The leaderboard keeps every model it ever rated, so the chart keeps only the
 // newest model of each line and none OpenRouter has sold for over a year.
@@ -218,6 +220,13 @@ export const arena: Source = {
         ),
       ),
     ]);
+    const missed = MORE_OFFSETS.filter((_, i) => !more[i]);
+    if (missed.length) {
+      const have = db.prepare("SELECT COUNT(*) AS n FROM items WHERE kind = 'ai_value'").get() as { n: number };
+      const pages = missed.map((o) => `${o + 1}–${o + 100}`).join(", ");
+      if (have.n) throw new Error(`leaderboard ranks ${pages} not read; kept the previous snapshot`);
+      log(`no snapshot yet: storing without ranks ${pages}`);
+    }
     const board = [...top.rows, ...more.flatMap((p) => p?.rows ?? [])];
     const all = joinArena(board, or.data);
     if (all.length < 10) throw new Error(`only ${all.length} arena models matched OpenRouter prices`);

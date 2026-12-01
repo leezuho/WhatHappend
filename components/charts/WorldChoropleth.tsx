@@ -5,7 +5,7 @@ import Map, { Layer, NavigationControl, Source, type MapLayerMouseEvent } from "
 import { setWorkerUrl, type ExpressionSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import clsx from "clsx";
-import { useTheme } from "@/lib/use-theme";
+import { useMountedTheme } from "@/lib/use-theme";
 import { mapBin } from "@/lib/signals/macro";
 import { firstSymbolLayer, STYLE, tuneLabels, WORLD } from "@/components/panels/map-style";
 
@@ -79,7 +79,9 @@ export function WorldChoropleth({
   locale: "vi" | "en";
   labels: { table: string; chart: string; noData: string; country: string; hint: string };
 }) {
-  const theme = useTheme();
+  // Null until hydrated: the map is created with the real theme, not the server's guess.
+  const mounted = useMountedTheme();
+  const theme = mounted ?? "light";
   const [active, setActive] = useState(0);
   const [view, setView] = useState<"map" | "table">("map");
   const [shapes, setShapes] = useState<Shape[] | null>(null);
@@ -169,7 +171,7 @@ export function WorldChoropleth({
         <div className="wh-map relative h-[340px] overflow-hidden rounded-lg md:h-[420px]">
           {failed ? (
             <p className="p-4 text-xs text-muted">{labels.noData}</p>
-          ) : (
+          ) : mounted ? (
             <Map
               initialViewState={{ bounds: WORLD, fitBoundsOptions: { padding: 8 } }}
               mapStyle={STYLE[theme]}
@@ -209,7 +211,7 @@ export function WorldChoropleth({
                 </Source>
               )}
             </Map>
-          )}
+          ) : null}
           {hover && (
             <div
               className="pointer-events-none absolute z-10 rounded-md border border-line bg-surface px-2 py-1 text-xs shadow-sm"

@@ -75,16 +75,17 @@ export function parseBisCsv(text: string): Map<string, Point[]> {
 export const bis: Source = {
   id: "bis",
   ...SOURCE_META.bis,
-  async run({ db, log }) {
+  async run({ db, log, note }) {
     let written = 0;
     const failed: string[] = [];
+    const gaps: string[] = [];
     for (const q of QUERIES) {
       try {
         const byArea = parseBisCsv(await fetchText(q.url(q.areas.join("+")), { timeoutMs: 60_000 }));
         if (!byArea.size) throw new Error("no observations");
         for (const [area, points] of byArea) written += upsertSeries(db, q.id(area), "bis", points);
         const missing = q.areas.filter((a) => !byArea.has(a));
-        if (missing.length) log(`${q.code}: nothing for ${missing.join(", ")}`);
+        if (missing.length) gaps.push(`${q.code} ${missing.join("+")}`);
       } catch (err) {
         if (q.code === "CBPOL") throw err;
         failed.push(`${q.code}: ${err instanceof Error ? err.message : err}`);
@@ -92,6 +93,7 @@ export const bis: Source = {
     }
     if (failed.length) log(`failed: ${failed.join(" | ")}`);
     if (failed.length > QUERIES.length / 2) throw new Error(`${failed.length}/${QUERIES.length} BIS queries failed: ${failed.join(" | ")}`);
+    if (failed.length || gaps.length) note([failed.length ? `failed: ${failed.map((f) => f.split(":")[0]).join(", ")}` : "", gaps.length ? `nothing for ${gaps.join(", ")}` : ""].filter(Boolean).join("; "));
     return written;
   },
 };

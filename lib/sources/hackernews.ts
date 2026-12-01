@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SOURCE_META } from "@/config/sources";
 import { fetchJson } from "./http";
-import { replaceItems } from "./store";
+import { nonEmpty, replaceItems } from "./store";
 import type { Source } from "./types";
 
 // Hacker News front page via Algolia (one call instead of 30 Firebase calls).
@@ -31,7 +31,7 @@ export const hackernews: Source = {
     return replaceItems(
       db,
       "hn",
-      top.map((h) => {
+      nonEmpty(top, "HN front page").map((h) => {
         const hnUrl = `https://news.ycombinator.com/item?id=${h.objectID}`;
         return {
           id: h.objectID,

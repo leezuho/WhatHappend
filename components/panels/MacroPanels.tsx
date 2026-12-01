@@ -427,7 +427,10 @@ async function UsCpiParts({ lang }: { lang: Locale }) {
           <li key={p.key} className="flex items-baseline justify-between gap-2" title={p.change3 === null ? undefined : m.cpiParts3m.replace("{v}", fmtSigned(p.change3, lang, 1, " pp"))}>
             <span className="truncate text-ink-2">{p.name}</span>
             <span className="tabular whitespace-nowrap">
-              <span className="font-medium text-ink">{fmtSigned(p.value, lang, 1, "%")}</span>
+              <span className="font-medium text-ink" title={p.est ? getDict(lang).charts.estimated : undefined}>
+                {p.est && "≈"}
+                {fmtSigned(p.value, lang, 1, "%")}
+              </span>
               {p.change3 !== null && Math.abs(p.change3) >= 0.05 && (
                 <span className="ml-1 text-[10px] text-muted">
                   {p.change3 > 0 ? "▲" : "▼"}

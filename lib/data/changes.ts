@@ -83,10 +83,15 @@ export interface WatchState {
   kev: string[];
 }
 
-export function stateOf(o: Observed): WatchState {
+/**
+ * The state to keep. An "unknown" reading (an input missing for a run) keeps the last known one, so neutral →
+ * unknown → risk-off is logged as neutral → risk-off instead of not at all.
+ */
+export function stateOf(o: Observed, prev?: WatchState | null): WatchState {
+  const known = <T extends string>(cur: T, was: T | undefined): T => (cur === "unknown" && was && was !== "unknown" ? was : cur);
   return {
-    regime: o.regime.regime,
-    themes: Object.fromEntries(Object.entries(o.themes).map(([id, t]) => [id, t.status])),
+    regime: known(o.regime.regime, prev?.regime),
+    themes: Object.fromEntries(Object.entries(o.themes).map(([id, t]) => [id, known(t.status, prev?.themes[id])])),
     alerts: Object.fromEntries(Object.entries(o.alerts).map(([k, a]) => [k, a.level])),
     moves: Object.keys(o.moves),
     releases: Object.keys(o.releases),
@@ -195,13 +200,27 @@ export function diffState(prev: WatchState, cur: Observed): Change[] {
   return out;
 }
 
-/** Log `changes` not already logged within their kind's repeat window; returns how many were written. */
+/** Rows of the same subject as `c` (one theme, the regime), for kinds whose key is the state reached: "ai:cooling". */
+const subjectPattern = (c: Change): string | null =>
+  c.data.kind === "theme" ? `${c.data.id.replace(/[\\%_]/g, (m) => `\\${m}`)}:%` : c.data.kind === "regime" ? "%" : null;
+
+/**
+ * Log `changes` not already logged within their kind's repeat window; returns how many were written. A theme or the
+ * regime is compared with its own latest row only: dropping any repeat of "ai:cooling" within a day turned
+ * steady → cooling → steady → cooling into two rows that ended on "steady".
+ */
 export function logChanges(db: DatabaseSync, changes: Change[], now: number): number {
   const seen = db.prepare("SELECT 1 FROM changes WHERE kind = ? AND key = ? AND at >= ? LIMIT 1");
+  const latest = db.prepare("SELECT key FROM changes WHERE kind = ? AND key LIKE ? ESCAPE '\\' AND at >= ? ORDER BY at DESC, id DESC LIMIT 1");
   const ins = db.prepare("INSERT INTO changes (at, kind, key, data) VALUES (?, ?, ?, ?)");
   let n = 0;
   for (const c of changes) {
-    if (seen.get(c.data.kind, c.key, now - repeatWindow(c.data))) continue;
+    const since = now - repeatWindow(c.data);
+    const subject = subjectPattern(c);
+    if (subject !== null) {
+      const last = latest.get(c.data.kind, subject, since) as { key: string } | undefined;
+      if (last?.key === c.key) continue;
+    } else if (seen.get(c.data.kind, c.key, since)) continue;
     ins.run(now, c.data.kind, c.key, JSON.stringify(c.data));
     n++;
   }

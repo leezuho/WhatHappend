@@ -58,7 +58,10 @@ async function PanelStatusLine({ sources, lang }: { sources: SourceId[]; lang: L
     );
   }
   if (!status.lastOk) return null;
-  const tip = status.failing.map((f) => `${f.source}: ${f.error ?? "?"}`).join("\n") || `${t.updated} ${fmtDateTime(status.lastOk, lang)}`;
+  const tip = [
+    ...status.failing.map((f) => `${f.source}: ${f.error ?? "?"}`),
+    ...status.partial.map((p) => `${p.source} (${t.partial.toLowerCase()}): ${p.note}`),
+  ].join("\n") || `${t.updated} ${fmtDateTime(status.lastOk, lang)}`;
   return (
     <span className="flex items-center gap-1.5 text-[11px] text-muted" title={tip}>
       {status.stale ? (
@@ -66,6 +69,10 @@ async function PanelStatusLine({ sources, lang }: { sources: SourceId[]; lang: L
           <span aria-hidden className="inline-block size-1.5 rounded-full bg-warning" />
           {status.failing.length ? t.sourceError : t.stale}
         </span>
+      ) : status.partial.length ? (
+        // A good run that left something out (a fallback price list, a series that did not load): a quiet
+        // marker, the details in the tooltip.
+        <span aria-label={t.partial} className="inline-block size-1.5 rounded-full bg-warning" />
       ) : (
         <span aria-hidden className="inline-block size-1.5 rounded-full bg-good" />
       )}
