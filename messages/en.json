@@ -860,6 +860,14 @@
     "summaryCommodities": "{up} of {n} up in their latest session · best {best} · worst {worst}",
     "noteCommodities": "Front-month futures, each in its contract's unit (¢ = US cents). Energy and food reach consumer prices in importing countries within months, Vietnam included.",
     "assetsLabel": "Year-to-date return by asset class, {year}",
+    "assetsLabelVnd": "Year-to-date return by asset class in dong, {year}",
+    "tabOwn": "Own currency",
+    "tabVnd": "In dong",
+    "savingsRow": "12-month deposit (VCB {rate}%)",
+    "beatDeposit": "Beat a bank deposit this year: {list}.",
+    "nothingBeatDeposit": "Nothing on this list has beaten a bank deposit this year.",
+    "noteAssetsVnd": "Dollar assets converted at USD/VND (Yahoo), so a weaker dong adds to them; the VN-Index is already in dong, and the dollar index gives way to the dollar itself. Gold is world gold, not the SJC bar. The deposit is a 12-month term deposit opened on 1 January, simple interest by days.",
+    "noteSavingsToday": "Vietcombank's site has no rate history, so the deposit uses today's rate (stored daily from 1 December 2026) for the whole year.",
     "noteAssets": "Change since last year's final close, in each asset's own currency (VN-Index in dong). World and emerging-market stocks and Treasuries are ETFs (ACWI, EEM, IEF): price only, without dividends or coupons."
   },
   "cot": {

@@ -511,6 +511,7 @@ Lớp địa chính trị dưới bản đồ trang tổng quan (TODO P1, LLDD 0
 - **Lưu:**
   - kind `vcb` cho USD, EUR, JPY, CNY, GBP, KRW, SGD, THB, AUD, với `data = { code, cash, transfer, sell }`.
   - Series `vcb:USD:sell`, mỗi ngày một điểm.
+- **Lãi suất tiền gửi** (2026-12-01): `https://www.vietcombank.com.vn/api/interestrates?accountType=Personal` (JSON mà trang lãi suất tự gọi), `Data[].{ tenorType: Savings|FixedDeposit|Online, tenor: "12-months"…, currencyCode, tenorDisplay, rates }`, `rates` là phân số một năm (0,054 = 5,4%), `null` ở kỳ hạn mà đồng tiền đó không có. Không có lịch sử: tham số `date` bị bỏ qua. Lấy dòng `Savings`, `12-months`, `VND`, lưu `vcb:SAVE_12M` (`VN_SAVINGS_12M`, %/năm, mỗi ngày một điểm; 1/12/2026: 5,4%). Ngoài 0,5–20% thì lỗi. Phần này hỏng thì tỷ giá vẫn ghi, nguồn ghi chú (LLDD 03 §2.2).
 - **Lưu ý:**
   - Bản XML cũ (`portal.vietcombank.com.vn/…/pXML.aspx`) vẫn chạy nhưng yêu cầu tối đa 1 request mỗi 5 phút.
   - Chu kỳ 1 giờ là đủ an toàn.

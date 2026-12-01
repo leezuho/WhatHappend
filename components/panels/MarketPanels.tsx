@@ -3,10 +3,12 @@ import clsx from "clsx";
 import { SERIES, VITAL_SIGNS, type SeriesDef, type SeriesKey } from "@/config/series";
 import { getDict, pick, type Dict, type Locale } from "@/lib/i18n";
 import { fmtAxisPct, fmtDate, fmtDelta, fmtNumber, fmtPct, fmtPeriod, fmtSigned, fmtTime, fmtValue } from "@/lib/format";
+import { Tabs } from "@/components/ui/Tabs";
 import type { TileData } from "@/lib/data/series";
 import type { Component as RegimeComponent, RegimeResult } from "@/lib/signals/risk-regime";
 import {
   getAssetClasses,
+  getAssetClassesVnd,
   getCommodities,
   getCountryMacro,
   getHighlights,
@@ -340,10 +342,10 @@ export async function Commodities({ lang }: { lang: Locale }) {
 
 export async function AssetClasses({ lang }: { lang: Locale }) {
   const t = getDict(lang).markets;
-  const rows = await getAssetClasses(lang);
+  const [rows, vnd] = await Promise.all([getAssetClasses(lang), getAssetClassesVnd(lang)]);
   if (rows.every((r) => r.ytd === null)) return <EmptyState lang={lang} />;
   const year = new Date().getUTCFullYear();
-  return (
+  const own = (
     <div className="flex flex-col gap-2">
       <BarList
         rows={rows.map((r) => ({ key: r.id, label: r.name, value: r.ytd, text: r.ytd === null ? "—" : fmtPct(r.ytd, lang, 1) }))}
@@ -353,6 +355,38 @@ export async function AssetClasses({ lang }: { lang: Locale }) {
       />
       <p className="text-[10px] leading-snug text-muted">{t.noteAssets}</p>
     </div>
+  );
+  if (!vnd) return own;
+  const { savings } = vnd;
+  const deposit = savings
+    ? { key: "savings", label: t.savingsRow.replace("{rate}", fmtNumber(savings.rate, lang, 1)), value: savings.ytd, text: fmtPct(savings.ytd, lang, 1) }
+    : null;
+  const winners = savings ? vnd.rows.filter((r) => r.ytd !== null && r.ytd > savings.ytd) : [];
+  const inVnd = (
+    <div className="flex flex-col gap-2">
+      <BarList
+        rows={[...vnd.rows.map((r) => ({ key: r.id, label: r.name, value: r.ytd, text: r.ytd === null ? "—" : fmtPct(r.ytd, lang, 1) })), ...(deposit ? [deposit] : [])].sort(
+          (a, b) => (b.value ?? -Infinity) - (a.value ?? -Infinity),
+        )}
+        color="sign"
+        tick={(v) => fmtAxisPct(v, lang)}
+        label={t.assetsLabelVnd.replace("{year}", String(year))}
+      />
+      {savings && (
+        <p className="text-xs text-ink-2">
+          {winners.length ? t.beatDeposit.replace("{list}", winners.map((r) => r.name).join(", ")) : t.nothingBeatDeposit}
+        </p>
+      )}
+      <p className="text-[10px] leading-snug text-muted">{savings && !savings.fromYearStart ? `${t.noteAssetsVnd} ${t.noteSavingsToday}` : t.noteAssetsVnd}</p>
+    </div>
+  );
+  return (
+    <Tabs
+      tabs={[
+        { key: "own", label: t.tabOwn, content: own },
+        { key: "vnd", label: t.tabVnd, content: inVnd },
+      ]}
+    />
   );
 }
 

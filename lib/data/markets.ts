@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { ASSET_CLASSES, COMMODITIES, WORLD_INDICES, type CommodityGroup, type MarketRegion } from "@/config/markets";
+import { VN_SAVINGS_12M } from "@/config/vietnam";
 import { pick, type Locale } from "@/lib/i18n";
 import type { Point } from "@/lib/sources/store";
 import { getPoints } from "./series";
@@ -77,12 +78,51 @@ export function commodityRows(db: DatabaseSync, lang: Locale, now = Date.now()):
   return COMMODITIES.map((c) => ({ ...row(c.id), name: pick(c.name, lang), unit: pick(c.unit, lang), group: c.group }));
 }
 
+const byYtd = (a: AssetClassRow, b: AssetClassRow) => (b.ytd ?? -Infinity) - (a.ytd ?? -Infinity);
+
 /** Year-to-date return of each asset class, best first; ones without a number go last. */
 export function assetClassRows(db: DatabaseSync, lang: Locale, now = Date.now()): AssetClassRow[] {
   const row = marketReader(db, now);
-  return ASSET_CLASSES.map((a) => ({ id: a.id, name: pick(a.name, lang), ytd: row(a.id).chYtd })).sort(
-    (a, b) => (b.ytd ?? -Infinity) - (a.ytd ?? -Infinity),
-  );
+  return ASSET_CLASSES.map((a) => ({ id: a.id, name: pick(a.name, lang), ytd: row(a.id).chYtd })).sort(byYtd);
+}
+
+/** A % return in dollars as seen from dong, given the dollar's own % change against the dong. */
+export const inDong = (usdPct: number, usdVndPct: number): number => ((1 + usdPct / 100) * (1 + usdVndPct / 100) - 1) * 100;
+
+export interface SavingsYtd {
+  /** % a year: the rate in force at the start of the year when stored, otherwise the earliest stored (today's). */
+  rate: number;
+  /** Whether `rate` is the year-start rate or a later one standing in for it. */
+  fromYearStart: boolean;
+  /** % earned since 1 January at that rate, simple interest by days. */
+  ytd: number;
+}
+
+/** What a 12-month deposit opened on 1 January has earned so far, from Vietcombank's posted rate (VN_SAVINGS_12M). */
+export function savingsYtd(db: DatabaseSync, now = Date.now()): SavingsYtd | null {
+  const yearStart = Date.UTC(new Date(now).getUTCFullYear(), 0, 1);
+  const points = getPoints(db, VN_SAVINGS_12M);
+  const atStart = points.filter((p) => p.ts <= yearStart).at(-1);
+  const first = atStart ?? points[0];
+  if (!first) return null;
+  return { rate: first.value, fromYearStart: !!atStart, ytd: (first.value * (now - yearStart)) / (365 * DAY) };
+}
+
+/**
+ * The same chart seen by someone who saves in dong: dollar assets converted at USD/VND, the dollar index replaced by
+ * the dollar itself, and a 12-month deposit at Vietcombank's rate as the line to beat ("which asset beat the bank
+ * this year"). Null when USD/VND has no year-to-date change.
+ */
+export function assetClassRowsVnd(db: DatabaseSync, lang: Locale, now = Date.now()): { rows: AssetClassRow[]; savings: SavingsYtd | null } | null {
+  const row = marketReader(db, now);
+  const fx = row("yahoo:USDVND=X").chYtd;
+  if (fx === null) return null;
+  const rows = ASSET_CLASSES.map((a): AssetClassRow => {
+    if (a.inVnd) return { id: a.inVnd.id, name: pick(a.inVnd.name, lang), ytd: row(a.inVnd.id).chYtd };
+    const ytd = row(a.id).chYtd;
+    return { id: a.id, name: pick(a.name, lang), ytd: ytd === null ? null : a.vnd ? ytd : inDong(ytd, fx) };
+  });
+  return { rows: rows.sort(byYtd), savings: savingsYtd(db, now) };
 }
 
 // ---------------------------------------------------------------- biggest moves (AI brief)

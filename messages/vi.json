@@ -860,6 +860,14 @@
     "summaryCommodities": "{up}/{n} mặt hàng tăng trong phiên gần nhất · mạnh nhất {best} · yếu nhất {worst}",
     "noteCommodities": "Hợp đồng tương lai kỳ hạn gần nhất, tính theo đơn vị của từng hợp đồng (¢ = xu Mỹ). Giá năng lượng và lương thực truyền vào giá tiêu dùng ở các nước nhập khẩu trong vài tháng, kể cả Việt Nam.",
     "assetsLabel": "Lợi nhuận từ đầu năm {year} theo lớp tài sản",
+    "assetsLabelVnd": "Lợi nhuận từ đầu năm {year} theo lớp tài sản, quy ra VND",
+    "tabOwn": "Tiền gốc",
+    "tabVnd": "Quy ra VND",
+    "savingsRow": "Tiền gửi 12 tháng (VCB {rate}%)",
+    "beatDeposit": "Năm nay thắng tiền gửi ngân hàng: {list}.",
+    "nothingBeatDeposit": "Năm nay chưa tài sản nào trong danh sách thắng tiền gửi ngân hàng.",
+    "noteAssetsVnd": "Tài sản tính bằng USD được quy đổi theo USD/VND (Yahoo), nên đồng Việt Nam mất giá thì cộng thêm; VN-Index vốn tính bằng VND, còn chỉ số đô la được thay bằng chính đồng đô la. Vàng là vàng thế giới, không phải vàng miếng SJC. Tiền gửi là sổ 12 tháng mở ngày 1/1, lãi đơn theo ngày.",
+    "noteSavingsToday": "Trang Vietcombank không có lịch sử lãi suất, nên tiền gửi dùng lãi suất hôm nay (lưu mỗi ngày từ 1/12/2026) cho cả năm.",
     "noteAssets": "Thay đổi so với giá đóng cửa cuối năm trước, tính bằng đồng tiền của từng tài sản (VN-Index bằng VND). Cổ phiếu thế giới, cổ phiếu mới nổi và trái phiếu Mỹ là quỹ ETF (ACWI, EEM, IEF): chỉ tính giá, chưa gồm cổ tức và lãi coupon."
   },
   "cot": {

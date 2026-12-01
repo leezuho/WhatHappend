@@ -18,7 +18,7 @@ import { BANKS, CB_MEETINGS, LPR_DAY } from "@/config/central-banks";
 import { CRYPTO_OUTLETS, DESK_OUTLETS, TECH_OUTLETS } from "@/config/feeds";
 import { freshest, getPoints, getTile, getWatchlistKeys, tileOf, type TileData } from "@/lib/data/series";
 import { cpiIds, lastPoint } from "@/lib/data/macro";
-import { assetClassRows, commodityRows, ratioSeries, spreadHistory, worldIndexRows, type AssetClassRow, type CommodityRow, type SpreadHistory, type WorldIndexRow } from "@/lib/data/markets";
+import { assetClassRows, assetClassRowsVnd, commodityRows, ratioSeries, spreadHistory, worldIndexRows, type AssetClassRow, type CommodityRow, type SpreadHistory, type WorldIndexRow } from "@/lib/data/markets";
 import { imfId } from "@/config/macro";
 import { OZ_PER_LUONG, vnMarketDates } from "@/lib/data/vietnam";
 import { clusterStories, sameTitleUrls } from "@/lib/data/news";
@@ -370,6 +370,11 @@ export async function getCommodities(lang: Locale): Promise<CommodityRow[]> {
 export async function getAssetClasses(lang: Locale): Promise<AssetClassRow[]> {
   await connection();
   return assetClassRows(getDb(), lang);
+}
+
+export async function getAssetClassesVnd(lang: Locale): Promise<ReturnType<typeof assetClassRowsVnd>> {
+  await connection();
+  return assetClassRowsVnd(getDb(), lang);
 }
 
 export type { CotRow } from "@/lib/data/cot";

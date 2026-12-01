@@ -99,6 +99,12 @@ export const VN_INDICES: VnIndexDef[] = [
 /** Foreign investors' daily trading on HOSE (lib/sources/vnflows.ts, VNDirect), VND. */
 export const VN_FOREIGN = { net: "vnd:FOREIGN_NET:VNINDEX", buy: "vnd:FOREIGN_BUY:VNINDEX", sell: "vnd:FOREIGN_SELL:VNINDEX" } as const;
 
+/**
+ * Vietcombank's posted 12-month savings rate for individuals, VND, % a year, one point a day (lib/sources/vcb.ts, from
+ * 2026-12-01): the "did it beat a bank deposit" line of the asset-class chart. Vietcombank's site has no history.
+ */
+export const VN_SAVINGS_12M = "vcb:SAVE_12M";
+
 /** VN-Index price/earnings and price/book per trading day (lib/sources/vnvalue.ts, VNDirect, from December 2017). */
 export const VN_VALUATION = { pe: "vnd:PE:VNINDEX", pb: "vnd:PB:VNINDEX" } as const;
 

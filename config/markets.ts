@@ -77,18 +77,22 @@ export const COMMODITIES: Commodity[] = [
 export interface AssetClass {
   id: string;
   name: Bi;
+  /** Priced in dong already (no conversion in the VND view). */
+  vnd?: true;
+  /** In the VND view, read this instrument instead: the dollar index becomes the dollar itself, in dong. */
+  inVnd?: { id: string; name: Bi };
 }
 
 export const ASSET_CLASSES: AssetClass[] = [
   { id: "yahoo:^GSPC", name: { en: "US stocks (S&P 500)", vi: "Cổ phiếu Mỹ (S&P 500)" } },
   { id: "yahoo:ACWI", name: { en: "World stocks (ACWI)", vi: "Cổ phiếu thế giới (ACWI)" } },
   { id: "yahoo:EEM", name: { en: "Emerging stocks (EEM)", vi: "Cổ phiếu mới nổi (EEM)" } },
-  { id: "vn:VNINDEX", name: { en: "VN-Index", vi: "VN-Index" } },
+  { id: "vn:VNINDEX", name: { en: "VN-Index", vi: "VN-Index" }, vnd: true },
   { id: "yahoo:IEF", name: { en: "US Treasuries 7–10Y", vi: "Trái phiếu Mỹ 7–10 năm" } },
   { id: "yahoo:GC=F", name: { en: "Gold", vi: "Vàng" } },
   { id: "yahoo:BZ=F", name: { en: "Brent crude", vi: "Dầu Brent" } },
   { id: "yahoo:HG=F", name: { en: "Copper", vi: "Đồng" } },
-  { id: "yahoo:DX-Y.NYB", name: { en: "US dollar (DXY)", vi: "Đô la Mỹ (DXY)" } },
+  { id: "yahoo:DX-Y.NYB", name: { en: "US dollar (DXY)", vi: "Đô la Mỹ (DXY)" }, inVnd: { id: "yahoo:USDVND=X", name: { en: "US dollar (USD/VND)", vi: "Đô la Mỹ (USD/VND)" } } },
   { id: "yahoo:BTC-USD", name: { en: "Bitcoin", vi: "Bitcoin" } },
 ];
 

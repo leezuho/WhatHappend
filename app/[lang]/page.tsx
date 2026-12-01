@@ -76,7 +76,7 @@ export default async function DashboardPage({ params }: PageProps<"/[lang]">) {
         <Panel lang={lang} title={p.commodities.title} subtitle={p.commodities.subtitle} sources={["yahoo"]} className="xl:col-span-7">
           <Commodities lang={lang} />
         </Panel>
-        <Panel lang={lang} title={p.assetClasses.title} subtitle={p.assetClasses.subtitle} sources={["yahoo", "vnindex"]} className="xl:col-span-5">
+        <Panel lang={lang} title={p.assetClasses.title} subtitle={p.assetClasses.subtitle} sources={["yahoo", "vnindex", "vcb"]} className="xl:col-span-5">
           <AssetClasses lang={lang} />
         </Panel>
 

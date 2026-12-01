@@ -220,3 +220,42 @@ test("historyRank: share of earlier days below the latest reading; needs a year 
   assert.ok(Math.abs(r.pct - (297 / 299) * 100) < 1e-9, String(r.pct));
   assert.equal(r.n, 300);
 });
+
+// ---------------------------------------------------------------- what beat a bank deposit
+
+test("savings12m: Vietcombank's 12-month VND savings row; null rows and missing tenors are not a rate", async () => {
+  const { savings12m } = await import("@/lib/sources/vcb");
+  const r = (tenorType: string, tenor: string, currencyCode: string, rates: number | null) => ({ tenorType, tenor, currencyCode, rates });
+  assert.equal(savings12m([r("Savings", "12-months", "USD", null), r("Online", "12-months", "VND", 0.06), r("Savings", "12-months", "VND", 0.054)]), 5.4);
+  assert.equal(savings12m([r("Savings", "12-months", "VND", null)]), null);
+  assert.throws(() => savings12m([r("Savings", "12-months", "VND", 5.4)]), /not plausible/, "a percent where a fraction was expected");
+});
+
+test("assetClassRowsVnd: dollar assets in dong, the dollar index swapped for USD/VND, a deposit accrued since 1 January", async () => {
+  const { assetClassRowsVnd, inDong, savingsYtd } = await import("@/lib/data/markets");
+  const db = openDb(":memory:");
+  const now = Date.UTC(2026, 6, 2, 12); // 182.5 days into 2026
+  const lastYear = Date.UTC(2025, 11, 31);
+  const series = (id: string, start: number, end: number) =>
+    upsertSeries(db, id, "test", [
+      { ts: lastYear, value: start },
+      { ts: Date.UTC(2026, 6, 1), value: end },
+    ]);
+  series("yahoo:USDVND=X", 25000, 26000); // +4%
+  series("yahoo:^GSPC", 5000, 5500); // +10% in dollars
+  series("vn:VNINDEX", 1200, 1260); // +5% in dong
+  series("yahoo:DX-Y.NYB", 100, 90);
+  assert.ok(Math.abs(inDong(10, 4) - 14.4) < 1e-9);
+  assert.equal(savingsYtd(db, now), null, "no rate stored");
+  upsertSeries(db, "vcb:SAVE_12M", "vcb", [{ ts: Date.UTC(2026, 5, 1), value: 5 }]);
+  const s = savingsYtd(db, now)!;
+  assert.deepEqual([s.rate, s.fromYearStart], [5, false]);
+  assert.ok(Math.abs(s.ytd - (5 * 182.5) / 365) < 1e-9);
+  const v = assetClassRowsVnd(db, "en", now)!;
+  const ytd = (name: string) => v.rows.find((r) => r.name.startsWith(name))?.ytd;
+  assert.ok(Math.abs(ytd("US stocks")! - 14.4) < 1e-9);
+  assert.ok(Math.abs(ytd("VN-Index")! - 5) < 1e-9, "already in dong");
+  assert.ok(Math.abs(ytd("US dollar (USD/VND)")! - 4) < 1e-9, "the dollar itself, not the DXY");
+  upsertSeries(db, "vcb:SAVE_12M", "vcb", [{ ts: Date.UTC(2025, 11, 20), value: 4.8 }]);
+  assert.deepEqual([savingsYtd(db, now)!.rate, savingsYtd(db, now)!.fromYearStart], [4.8, true], "the rate in force on 1 January wins");
+});
