@@ -35,7 +35,9 @@ Cần quyết định:
 - [x] **Trọng số theo tuổi dữ liệu của Risk Regime tính bằng ngày lịch**: qua cuối tuần `BAA10Y` (số mới nhất 24/11) tụt còn nửa trọng số, điểm tăng 0,34 → 0,45 (28 → 29/11) dù không có số mới. Hướng: tính tuổi theo ngày làm việc; cần chạy lại phép kiểm lịch sử của LLDD 06 trước khi đổi.
 
   Xong 2026-12-01 (LLDD 06 §3, §7): tuổi tính bằng ngày làm việc (`weekdaysBetween`), `fsi` 10 ngày làm việc thay cho 14 ngày lịch. Chạy lại phép kiểm lịch sử trước và sau khi đổi: 8 ngày lịch sử giữ nguyên trạng thái và điểm; chỉ 29/11–1/12/2026 đổi (29/11: 0,50 → 0,39, `credit` đủ trọng số). Phần còn lại của bước tăng ngày 29/11 là nến Chủ nhật "ma" của DXY, cũng đã bỏ (mục Yahoo bên dưới). Ngày lễ Mỹ chưa được trừ.
-- [ ] **Lãi suất liên ngân hàng thứ Sáu**: chỉ có trong bản tin tuần của Thời báo Ngân hàng, mà số ở đó lệch với bản tin ngày (LLDD 02 §7.4d), nên thứ Sáu chưa có điểm. Cần nguồn khác nếu muốn đủ 5 phiên.
+- [x] **Lãi suất liên ngân hàng thứ Sáu**: chỉ có trong bản tin tuần của Thời báo Ngân hàng, mà số ở đó lệch với bản tin ngày (LLDD 02 §7.4d), nên thứ Sáu chưa có điểm. Cần nguồn khác nếu muốn đủ 5 phiên.
+
+  Xong 2026-12-01 (LLDD 02 §7.4d, §7.4e, LLDD 05 §3f): nguồn mới `ibfriday` đọc bài tuần "Thị trường tiền tệ tuần …" của Thời báo Tài chính Việt Nam; bài cho mức thứ Năm và mức thay đổi so với cuối tuần trước, nên thứ Sáu = mức − thay đổi, model `fast` chỉ chỗ, code kiểm tra. Lần chạy đầu nạp 9 thứ Sáu (25/9–20/11) đủ 4 kỳ hạn, 36/36 số khớp đúng số NHNN. Hai điểm trừ: thứ Sáu có sau một tuần, và đó là số bình quân của NHNN trong khi thứ Hai–Năm là số của bản tin (qua đêm lệch khoảng 0,1 điểm, kỳ hạn dài có ngày lệch hơn 2 điểm). Đã thử và loại: API của NHNN (tường lửa F5 chặn Node, không lách), suy từ bản tin thứ Hai (chỉ có khoảng thay đổi chung nhiều kỳ hạn), VnEconomy, Tin nhanh chứng khoán, Báo Lâm Đồng (có số VIRA nhưng 2/27 bài), VietnamPlus, các tạp chí của ngành.
 
 Nhỏ hơn, chưa làm:
 

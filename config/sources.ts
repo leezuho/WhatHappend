@@ -68,6 +68,8 @@ export const SOURCE_META = {
   sbvrate: { intervalMs: 6 * HOUR },
   petrolimex: { intervalMs: HOUR },
   ibrate: { intervalMs: 6 * HOUR },
+  // Fridays of the interbank rates, read by AI from a weekly column out Friday evening or Saturday morning (lib/sources/ibfriday.ts).
+  ibfriday: { intervalMs: 6 * HOUR, needsAi: true },
   sjc: { intervalMs: 30 * MIN },
   vcb: { intervalMs: HOUR },
   sbv: { intervalMs: 12 * HOUR },

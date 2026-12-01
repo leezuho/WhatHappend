@@ -57,7 +57,7 @@ export default async function VietnamPage({ params }: PageProps<"/[lang]/vietnam
           lang={lang}
           title={p.vnEconomy.title}
           subtitle={p.vnEconomy.subtitle}
-          sources={["worldbank", "imfcpi", "sbv", "ibrate", "imf"]}
+          sources={["worldbank", "imfcpi", "sbv", "ibrate", "ibfriday", "imf"]}
           className="md:col-span-2 xl:col-span-12"
           actions={
             <Link href={`/${lang}/macro`} className="text-xs text-ink-2 hover:text-ink hover:underline">

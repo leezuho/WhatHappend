@@ -937,8 +937,8 @@ export const SERIES = {
     delta: "abs",
     threshold: { dir: "above", warn: 6, crit: 10 },
     explain: {
-      en: "Average rate banks charge each other overnight in dong, published daily by the State Bank: the system's liquidity gauge. It jumped above 10% in the squeezes of late 2022 and 2024.",
-      vi: "Lãi suất bình quân các ngân hàng cho nhau vay qua đêm bằng VND, NHNN công bố hằng ngày: thước đo thanh khoản của hệ thống. Từng vọt lên trên 10% trong các đợt căng thẳng cuối 2022 và 2024.",
+      en: "Average rate banks charge each other overnight in dong, published daily by the State Bank: the system's liquidity gauge. It jumped above 10% in the squeezes of late 2022 and 2024. Monday to Thursday from Thời báo Ngân hàng's daily recap; Fridays are the State Bank's figure as Thời báo Tài chính's weekly column gives it, a week later.",
+      vi: "Lãi suất bình quân các ngân hàng cho nhau vay qua đêm bằng VND, NHNN công bố hằng ngày: thước đo thanh khoản của hệ thống. Từng vọt lên trên 10% trong các đợt căng thẳng cuối 2022 và 2024. Thứ Hai đến thứ Năm lấy từ bản tin ngày của Thời báo Ngân hàng; thứ Sáu là số của NHNN theo bài tuần của Thời báo Tài chính, có sau một tuần.",
     },
   }),
   vnRefi: s({

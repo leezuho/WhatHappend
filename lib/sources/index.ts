@@ -69,6 +69,7 @@ import { vnvalue } from "./vnvalue";
 import { sbvrate } from "./sbvrate";
 import { petrolimex } from "./petrolimex";
 import { ibrate } from "./ibrate";
+import { ibfriday } from "./ibfriday";
 import { who } from "./who";
 import { wikipedia } from "./wikipedia";
 import { worldbank } from "./worldbank";
@@ -132,6 +133,7 @@ export const sources: Source[] = [
   sbvrate,
   petrolimex,
   ibrate,
+  ibfriday,
   sjc,
   vcb,
   sbv,

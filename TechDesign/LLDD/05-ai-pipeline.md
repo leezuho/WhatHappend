@@ -272,6 +272,20 @@ Không phải viết, mà là chỉ chỗ: model đọc báo cáo tình hình ki
 
 **Chạy thật (2026-11-12):** bản prompt đầu cho đoạn trích quá ngắn ("tăng 51,4% so với cùng kỳ năm trước"), nên kiểm tra đọc thêm từ đầu câu trong báo cáo và prompt yêu cầu chép từ đầu mệnh đề. Sau đó 11–13 số mỗi báo cáo qua kiểm tra trên các báo cáo tháng 2/2025, 12/2025, 1/2026, 5–10/2026; chưa thấy số sai lọt qua. Số bị bỏ phần lớn vì model chép lệch một chữ, hoặc vì đưa số quý vào ô tháng (IIP quý IV ở báo cáo tháng 12, bị bỏ đúng).
 
+## 3f. Trích lãi suất liên ngân hàng thứ Sáu (`ibfriday`, `lib/sources/ibfriday.ts`)
+
+Cũng chỉ chỗ, không viết: model đọc bài tuần "Thị trường tiền tệ tuần …" của Thời báo Tài chính Việt Nam (LLDD 02 §7.4e) và chỉ ra, cho từng kỳ hạn qua đêm, 1 tuần, 2 tuần, 1 tháng, mức mới nhất trong tuần và mức thay đổi so với cuối tuần trước. Phép trừ ra số thứ Sáu, chiều tăng giảm và mọi quyết định giữ hay bỏ nằm ở code.
+
+**Model:** `fast`, một lượt mỗi bài, mỗi tuần một bài; lần đầu đọc 9 bài trên trang tag. Hết lượt thì lần chạy lỗi và bài được đọc lại ở lần sau.
+
+**Đầu vào:** JSON `{ title, tenors: [{ tenor, name }], text }`, `text` là thân bài (khoảng 6.000 ký tự, cắt ở 20.000).
+
+**Prompt** (`IBFRIDAY_SYSTEM`): trả `day` (ngày của các mức, như in), `against` (phần "so với …" chép nguyên văn, null nếu bài không nói), và mỗi kỳ hạn `level`, `change` đúng như in (chữ số và dấu phẩy, không dấu, không đơn vị), `quote` là đoạn ngắn nhất chép nguyên văn chứa tên kỳ hạn, mức và mức thay đổi; chỉ VND, không lấy lãi suất USD; không tính, không làm tròn; thiếu mức hoặc mức thay đổi thì null.
+
+**Đầu ra** (zod): `{ day, against, rates: [{ tenor, level, change, quote }] }`. Kiểm tra ở LLDD 02 §7.4e (`fridayRates`, `moveSign`). Model không trả dấu: chiều lấy từ động từ đứng ngay trước mức thay đổi trong đoạn trích.
+
+**Chạy thật (2026-12-01):** `gemini-3.5-flash-lite`, 9 bài, khoảng 2 giây mỗi bài, không bài nào bị từ chối, không kỳ hạn nào bị bỏ. 36 số thứ Sáu (25/9–20/11) khớp đúng số NHNN; tuần 9–13/11 nêu mức qua đêm và mức thay đổi ở hai câu liền nhau ("giảm xuống 4,8%/năm ngày 12/11. So với cuối tuần trước, lãi suất qua đêm giảm 1,27 điểm phần trăm"), model chép cả hai câu và vẫn ra 6,07.
+
 ## 4. Chi phí và hạn mức
 
 **Số đo thật** (Gemini, 2026-10-31):
