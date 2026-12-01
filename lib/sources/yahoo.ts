@@ -38,6 +38,25 @@ function barDay(date: Date, tz: string | undefined): number {
 const isPrice = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v !== 0;
 
 /**
+ * The session's change, checked against the previous close. Yahoo's `regularMarketChange` is price − previous close,
+ * except when it is not: on 1 December 2026 from 05:20 to 05:25 UTC it gave ^VIX a change of −23.81 (the previous
+ * close to the digit, as if the price were 0) and −52%, while the price (21.96) and the previous close (23.81) were
+ * right. The same window had left seven `vix:day:-` rows of −44% to −53% in the change log from 12 to 27 November.
+ * A change that does not lead back to the previous close is recomputed from it; without a previous close to check
+ * against, a change that implies a base of 0 or less is dropped.
+ */
+export function sessionChange(price: number, change: unknown, changePct: unknown, prevClose: unknown): { change: number | null; changePct: number | null } {
+  const given = typeof change === "number" && Number.isFinite(change) ? change : null;
+  if (isPrice(prevClose)) {
+    const fits = given !== null && Math.abs(price - given - prevClose) <= Math.abs(prevClose) * 1e-3;
+    const c = fits ? given : price - prevClose;
+    return { change: c, changePct: (c / prevClose) * 100 };
+  }
+  if (given === null || price - given <= 0) return { change: null, changePct: null };
+  return { change: given, changePct: typeof changePct === "number" && Number.isFinite(changePct) ? changePct : (given / (price - given)) * 100 };
+}
+
+/**
  * The symbol we asked for, for a quote Yahoo returned. It sometimes answers "INR=X" as "USDINR=X" (the same pair):
  * stored under the name it gave, the quote we read went stale, and INR=X was "missing" 158 times from 17 to 30
  * November 2026 while yahoo:USDINR=X and ten other such rows piled up. Null for a symbol we did not ask for.
@@ -94,8 +113,14 @@ export const yahoo: Source = {
             {
               seriesId: `yahoo:${symbol}`,
               price: q.regularMarketPrice,
-              change: q.regularMarketChange ?? null,
-              changePct: q.regularMarketChangePercent ?? null,
+              // Crypto never closes: its change runs from another base than regularMarketPreviousClose (BTC on
+              // 2026-12-01: +223.6 against a "previous close" 668.8 below the price), so it is not checked against it.
+              ...sessionChange(
+                q.regularMarketPrice,
+                q.regularMarketChange,
+                q.regularMarketChangePercent,
+                q.quoteType === "CRYPTOCURRENCY" ? null : q.regularMarketPreviousClose,
+              ),
               marketState: q.marketState ?? null,
               ts: q.regularMarketTime instanceof Date ? q.regularMarketTime.getTime() : Date.now(),
             },

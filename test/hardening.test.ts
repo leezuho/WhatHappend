@@ -13,7 +13,7 @@ import { runSource } from "@/lib/sources/runner";
 import { mergeGold, type GoldQuote } from "@/lib/sources/sjc";
 import { nonEmpty, replaceItems, upsertSeries } from "@/lib/sources/store";
 import type { Source } from "@/lib/sources/types";
-import { quoteFromBars, requestedSymbol, sessionBars } from "@/lib/sources/yahoo";
+import { quoteFromBars, requestedSymbol, sessionBars, sessionChange } from "@/lib/sources/yahoo";
 
 // Fixes from the TODO list of the 2026-11-30 code review, done on 2026-12-01.
 
@@ -97,6 +97,21 @@ test("requestedSymbol: Yahoo's USD-prefixed alias maps back to the symbol asked 
   assert.equal(requestedSymbol("USDINR=X", wanted), "INR=X");
   assert.equal(requestedSymbol("USDVND=X", wanted), "USDVND=X", "asked for as such");
   assert.equal(requestedSymbol("USDJPY=X", wanted), null, "not asked for");
+});
+
+test("sessionChange: a change that does not lead back to the previous close is recomputed from it", () => {
+  const near = (a: number | null, b: number) => a !== null && Math.abs(a - b) < 1e-9;
+  // ^VIX on 2026-12-01 at 05:20 UTC: −23.81 and −52% for a price of 21.96 against a previous close of 23.81.
+  const vix = sessionChange(21.96, -23.81, -52.0, 23.81);
+  assert.ok(near(vix.change, 21.96 - 23.81) && near(vix.changePct, ((21.96 - 23.81) / 23.81) * 100), JSON.stringify(vix));
+  // The same quote five minutes later, as Yahoo normally gives it: kept.
+  const ok = sessionChange(21.96, -1.8500004, -7.769846, 23.81);
+  assert.ok(near(ok.change, -1.8500004) && near(ok.changePct, (-1.8500004 / 23.81) * 100));
+  // No previous close: Yahoo's change is kept unless it implies a base of 0 or less.
+  assert.deepEqual(sessionChange(4.923, -0.013, -0.26, undefined), { change: -0.013, changePct: -0.26 });
+  assert.deepEqual(sessionChange(21.96, -23.81, -52, null), { change: -23.81, changePct: -52 }, "nothing to check it against");
+  assert.deepEqual(sessionChange(10, 10, 100, 0), { change: null, changePct: null }, "a previous close of 0 is no close, and 10 − 10 is no base");
+  assert.deepEqual(sessionChange(10, undefined, undefined, undefined), { change: null, changePct: null });
 });
 
 test("sessionBars: weekend stubs dropped except for crypto; quoteFromBars from the last two closes", () => {
