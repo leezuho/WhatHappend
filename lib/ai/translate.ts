@@ -63,6 +63,7 @@ async function enrichArticles(db: DatabaseSync, log: (m: string) => void): Promi
     const res = await generateJson({
       tier: "fast",
       db,
+      log,
       system: ARTICLE_SYSTEM,
       user: JSON.stringify(rows.map((r) => ({ id: r.id, lang: r.lang, source: r.source, title: r.title }))),
       schema: ArticleOut,
@@ -105,6 +106,7 @@ async function translateTexts(db: DatabaseSync, log: (m: string) => void): Promi
   const res = await generateJson({
     tier: "fast",
     db,
+    log,
     system: TEXT_SYSTEM,
     user: JSON.stringify(pending.map((p) => ({ id: p.id, text: p.title }))),
     schema: TextOut,

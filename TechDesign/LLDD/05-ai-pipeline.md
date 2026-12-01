@@ -1,6 +1,6 @@
 # LLDD 05 — AI pipeline
 
-> Phiên bản 0.3 · Ngày 2026-10-31 · Trạng thái: Đã chạy thật với Gemini; Claude chưa chạy thật
+> Phiên bản 0.4 · Ngày 2026-12-01 · Trạng thái: Đã chạy thật với Gemini; Claude chưa chạy thật
 > Liên quan: [HLDD](../HLDD/HLDD.md) (ADR-10) · [01 Database schema](01-database-schema.md) · [03 Worker](03-worker-and-sources-framework.md) · [BRD-07, BRD-08](../../BRD/02-business-requirements.md) · [NFR-07](../../BRD/03-non-functional-requirements.md)
 > Mã nguồn: `lib/ai/{config,provider,taxonomy,translate,brief,brief-shared,insights,insights-shared,macronote,technote,themes,themes-shared}.ts`, `lib/ai/providers/{gemini,anthropic}.ts`, `lib/signals/notable.ts`, `lib/data/themes.ts`, `app/api/brief/route.ts`; các nguồn `translate`, `brief`, `insights`, `macronote`, `technote` và `themes` trong `SOURCE_META`
 
@@ -17,18 +17,20 @@ File này không import SDK nào, nên cả worker và web server đều dùng �
 | `AI_PROVIDER` | `gemini` hoặc `anthropic`. Tùy chọn. Giá trị khác thì coi như **chưa cấu hình** và có lý do (`AI_PROVIDER must be "gemini" or "anthropic"`) |
 | `AI_API_KEY` | Key chung. Không có `AI_PROVIDER` thì đoán provider từ key: `sk-ant-…` là `anthropic`, còn lại là `gemini` |
 | `GEMINI_API_KEY` / `GOOGLE_API_KEY` / `ANTHROPIC_API_KEY` | Key riêng từng provider, dùng khi không có `AI_API_KEY`. Không có `AI_PROVIDER` và `AI_API_KEY` thì ưu tiên Gemini rồi đến Anthropic |
-| `AI_MODEL_BRIEF` | Model viết Daily Brief (tier `brief`) |
-| `AI_MODEL_FAST` | Model dịch và phân loại hàng loạt (tier `fast`) |
-| `AI_DAILY_LIMIT_BRIEF` | Số lần gọi model `brief` mỗi ngày (§4.1). Mặc định 20 với Gemini (gói miễn phí), không giới hạn với Claude; `0` = không giới hạn |
-| `AI_DAILY_LIMIT_FAST` | Như trên cho model `fast`. Mặc định không giới hạn |
+| `AI_MODEL_BRIEF` | Model viết Daily Brief (tier `brief`). Ghi nhiều model cách nhau bằng dấu phẩy thì thử lần lượt theo thứ tự đó (§0.2); ghi một model thì chỉ dùng model đó |
+| `AI_MODEL_FAST` | Như trên cho việc dịch và phân loại hàng loạt (tier `fast`) |
+| `AI_DAILY_LIMIT_BRIEF` | Số lần gọi mỗi ngày của **từng** model `brief` (§4.1). Mặc định 20 với Gemini (gói miễn phí), không giới hạn với Claude; `0` = không giới hạn |
+| `AI_DAILY_LIMIT_FAST` | Như trên cho từng model `fast`. Mặc định không giới hạn |
 
-**Model mặc định:**
+**Model mặc định** (thử từ trái sang phải):
 
 | Provider | `brief` | `fast` |
 |---|---|---|
-| `gemini` | `gemini-flash-latest` | `gemini-flash-lite-latest` |
+| `gemini` | `gemini-flash-latest` → `gemini-3.6-flash` → `gemini-3-flash-preview` | `gemini-flash-lite-latest` → `gemini-3.1-flash-lite` |
 | `anthropic` | `claude-sonnet-5-5` | `claude-haiku-5-5` |
 
+- Gói miễn phí của Gemini tính hạn mức **riêng cho từng model**. Thăm dò ngày 2026-12-01 bằng chính key đang dùng, lúc `gemini-3.8-flash` (đích của `gemini-flash-latest`) đã hết 20 lượt trong ngày: `gemini-3.6-flash` và `gemini-3-flash-preview` vẫn trả lời, nên hai model này đứng sau trong chuỗi `brief`. `gemini-3.7-flash` dùng chung hạn mức với 3.8 và `gemini-3.5-flash` dùng chung với 3.6 (lỗi và `modelVersion` trả về tên model kia), nên không thêm được lượt. Gemini 4 (`neon`, `argon`, `carbon`) và Pro có hạn mức 0. `gemini-2.5-flash` đã bị gỡ (404). `gemma-4-26b-a4b-it` trả lời nhưng in cả phần suy nghĩ vào văn bản, không dùng cho đầu ra JSON.
+- Tên model ghi cứng trong chuỗi (`gemini-3.6-flash`…) sẽ có ngày bị gỡ. Khi đó model trả 404, bị bỏ qua đến hết ngày và chuỗi chạy tiếp bằng các model còn lại (§0.2).
 - Alias `-latest` của Google luôn trỏ tới model ổn định mới nhất, nên không hỏng khi một phiên bản bị ngừng.
 - `gemini-pro-latest` viết brief tốt hơn nhưng **không có hạn mức miễn phí**. Đã kiểm chứng: key gói miễn phí nhận 429 `limit: 0, model: gemini-3.1-pro`. Có gói trả phí thì đặt `AI_MODEL_BRIEF=gemini-pro-latest`.
 
@@ -37,10 +39,13 @@ API: `aiStatus()` trả về `{ ok: true, config }` hoặc `{ ok: false, reason 
 ### 0.2 Hợp đồng chung (`lib/ai/provider.ts`)
 
 ```ts
-generateJson({ tier: "brief" | "fast", system, user, schema, maxTokens?, db? })
+generateJson({ tier: "brief" | "fast", reserve?, orFast?, system, user, schema, maxTokens?, db?, log? })
   → { data: T | null, model, stopReason, usage: { input, output } | null }
 ```
-- `tier` quyết định model (`config.models[tier]`) và mức suy nghĩ: `brief` là medium, `fast` là low.
+- `tier` quyết định chuỗi model (`config.models[tier]`, một danh sách) và mức suy nghĩ: `brief` là medium, `fast` là low.
+- **Chuyển model:** lần gọi đi tới model đầu tiên trong chuỗi còn lượt (`usableModels`, §4.1). Model đó hết hạn mức ngày, bị giới hạn theo phút (429), quá tải (500/502/503/504/529), đã bị gỡ (404) hoặc im lặng từ 4 phút trở lên (lỗi không có mã HTTP, `STALLED_AFTER_MS`) thì chuyển ngay sang model kế, không chờ, và báo một dòng qua `log` ("gemini-flash-latest: overloaded (503); trying gemini-3.6-flash"). Lỗi khác (400, mất mạng) sẽ giống nhau ở mọi model nên ném ra cho bộ lập lịch. Chỉ model cuối chuỗi mới được thử lại một lần sau 30 giây khi quá tải.
+- `reserve`: chỉ dùng những model của tier còn nhiều hơn chừng đó lượt trong ngày, phần còn lại để dành cho việc cần hơn (§4.1). `orFast` (với tier `brief`): hết các model `brief` thì đi tiếp sang các model `fast`, cho việc thà do model yếu hơn viết còn hơn không có (bản tin, điểm đáng chú ý, ghi chú chủ đề). Nhận định tuần không đặt `orFast`: chờ được, nên thử lại sau 6 giờ bằng model `brief`.
+- Lý do (2026-12-01): từ 23/11 đến 29/11 không bản tin nào được viết. Model `brief` duy nhất khi thì 503 "high demand", khi thì hết 20 lượt/ngày, trong khi cùng key đó các model Flash khác còn nguyên hạn mức.
 - `data = null` khi model từ chối, bị cắt ngang, hoặc trả JSON sai schema. Nơi gọi tự xử lý (§2, §3).
 - Mỗi adapter đều kiểm tra đầu ra bằng **cùng một zod schema**. Zod là hợp đồng duy nhất giữa prompt và code.
 - Chưa cấu hình AI mà vẫn gọi thì ném lỗi `AI not configured: <reason>`. Thực tế runner đã chặn trước (§0.4).
@@ -49,10 +54,11 @@ generateJson({ tier: "brief" | "fast", system, user, schema, maxTokens?, db? })
 ### 0.3 Adapter
 
 **Gemini** (`providers/gemini.ts`, `@google/genai` 2.32):
+- Adapter nhận tên model từ `generateJson` (tham số thứ ba), không tự đọc cấu hình.
 - Gọi `models.generateContent` với `systemInstruction`, `responseMimeType: "application/json"`, và `responseJsonSchema = z.toJSONSchema(schema)` đã bỏ khóa `$schema` (Gemini không nhận khóa này).
 - `thinkingConfig.thinkingLevel`: `MEDIUM` cho `brief`, `LOW` cho `fast`. Nếu model báo 400 có nhắc tới "thinking" (dòng 2.x dùng `thinkingBudget`, không dùng level) thì gọi lại một lần, bỏ `thinkingConfig`.
 - `maxOutputTokens` mặc định 32 768, vì token suy nghĩ của Gemini cũng tính vào giới hạn này.
-- SDK không tự thử lại (`retryOptions.attempts = 1`) và mỗi request có timeout 8 phút (`httpOptions.timeout`; lần chạy tốt dài nhất từng ghi là 5 phút). Việc thử lại nằm ở `generateJson` (§4.1) để lần nào cũng được đếm vào hạn mức. Trước 2026-11-30 SDK tự thử lại 4 lần với 500/502/503/504 và không có timeout: một request gặp lúc máy ngủ giữ nguồn của nó hàng giờ.
+- SDK không tự thử lại (`retryOptions.attempts = 1`) và mỗi request có timeout 5 phút (`httpOptions.timeout`). Đây cũng là giới hạn của chính Node: `fetch` bỏ một response chưa bắt đầu sau 5 phút dù timeout đặt dài hơn (đo ngày 2026-12-01: `UND_ERR_HEADERS_TIMEOUT` sau 301 giây), nên mức 8 phút đặt ngày 30/11 chưa bao giờ có hiệu lực và lần chạy tốt dài nhất từng ghi dừng ở 5 phút. Request quá 5 phút hiện ra là `fetch failed`; `generateJson` chuyển nó sang model kế (§0.2). Việc thử lại nằm ở `generateJson` (§4.1) để lần nào cũng được đếm vào hạn mức. Trước 2026-11-30 SDK tự thử lại 4 lần với 500/502/503/504 và không có timeout: một request gặp lúc máy ngủ giữ nguồn của nó hàng giờ.
 - `model` lấy từ `modelVersion` (tên thật mà alias trỏ tới, ví dụ `gemini-3.8-flash`). `usage.output` gồm cả token suy nghĩ.
 
 **Anthropic** (`providers/anthropic.ts`, `@anthropic-ai/sdk` 1.3):
@@ -242,7 +248,7 @@ Panel đầu trang Tổng quan (LLDD 04 §3, Hàng 0) có 2–3 câu do AI viế
 
 **Khi nào chạy** (`isDue` → `themesDue`): chưa có ghi chú; hoặc ghi chú của ngày trước và giờ Việt Nam đã qua 06:00; hoặc cùng ngày nhưng đã cũ ít nhất 6 giờ và lần kiểm tra trước cách ít nhất 30 phút. Lần chạy không phải ghi chú đầu ngày so `basis` (trạng thái từng chủ đề, ví dụ `energy:steady,fed:steady,ai:cooling,vnCapital:cooling`) với ghi chú đang lưu: trùng thì không gọi model, chỉ ghi log. Lỗi thì thử lại sau 1 giờ. Cần ít nhất 2 chủ đề có trạng thái, nếu không thì báo lỗi (DB còn đang nạp).
 
-**Model** (`pickTier`): ghi chú đầu ngày dùng model `brief` khi còn ít nhất 2 lượt (chừa một cho bản tin); lần viết lại trong ngày chỉ dùng model `brief` khi còn hơn `BRIEF_RESERVE`, còn lại dùng model `fast`. Không còn lượt nào thì không chạy.
+**Model** (`themeCall`): ghi chú đầu ngày dùng một model `brief` còn ít nhất 2 lượt (`reserve: 1`, chừa một cho bản tin); lần viết lại trong ngày chỉ dùng model `brief` còn hơn `BRIEF_RESERVE` lượt; sau đó tới các model `fast` (`orFast`). Không còn model nào thì không chạy.
 
 **Đầu vào** (`themeForPrompt`, khoảng 6.000 ký tự ≈ 2,2K token cho 4 chủ đề): mỗi chủ đề có tên, trạng thái, điểm, "nóng lên nghĩa là gì", các chỉ số dạng chữ gọn (`gaugeText`: "Brent crude: $92.41 (2026-11-11), over 1 month -13.4%, heat -0.8"), sự kiện (cách trần tỷ giá, doanh thu TSMC), kênh sang Việt Nam và số liệu Việt Nam, kèo Polymarket, số bài 24 giờ / 7 ngày và tối đa 8 câu chuyện được đưa tin nhiều nhất trong 2 ngày (tiêu đề tiếng Anh, gom bằng `clusterStories`).
 
@@ -288,10 +294,14 @@ Không phải viết, mà là chỉ chỗ: model đọc báo cáo tình hình ki
 
 Ngày 2026-11-09, `gemini-flash-latest` trỏ tới `gemini-3.8-flash` với hạn mức gói miễn phí **20 lần gọi mỗi ngày**. Bản tin hôm đó không viết được (429 `generate_content_free_tier_requests, limit: 20`) vì `insights` (cùng model, có thể chạy mỗi 30 phút) đã dùng hết lượt.
 
-- Mỗi request gửi qua `generateJson({ …, db })` cộng một vào `kv` khoá `ai:calls:<ngày>:<model>`, kể cả lần thử lại. Gặp 500/502/503/504/529 (`isOverloaded`) thì chờ 30 giây và thử lại đúng một lần, nếu còn lượt; lỗi khác để bộ lập lịch xử lý. Request lỗi trong vòng 10 giây mà không có mã HTTP (`wasUnsent`: mất mạng, DNS, bị từ chối kết nối) chưa tới provider nên được trả lại lượt (`refundCall`). Trước 2026-11-30 một lần gọi chỉ đếm 1 dù SDK gửi tới 4 request: tuần model `brief` quá tải, Google báo hết 20 lượt/ngày khi bộ đếm mới ghi 11 (28/11) và 17 (29/11); ngày 27/11 bộ đếm chạm 20 trong khi 24 lần chạy của các nguồn AI lỗi `fetch failed` (máy mất mạng hoặc ngủ; có lần lỗi chỉ sau 200–300 ms). Từ 23/11 đến 29/11 không có bản tin nào được viết. Ngày tính theo giờ Thái Bình Dương (`quotaDay`), vì Google reset hạn mức lúc nửa đêm giờ đó. Bộ đếm cũ quá 7 ngày bị xoá.
-- Gặp 429 có "per day" (`isDailyQuotaError`) thì ghi `ai:exhausted:<model>` = ngày đó: model bị khoá đến khi sang ngày mới, các nguồn không gọi thử vô ích nữa.
-- `callsLeft(db, config, tier)` = hạn mức (`dailyLimit`) − số lần đã gọi, bằng 0 khi bị khoá.
-- Chia 20 lượt của model `brief`: bản tin chạy khi còn lượt (`isDue` bỏ qua khi `callsLeft = 0`); nhận định vĩ mô tuần cần còn ≥ 2 lượt, nhận định công nghệ tuần ≥ 3; ghi chú chủ đề đầu ngày ≥ 2 (§3d); `insights` và các lần viết lại ghi chú chủ đề trong ngày chỉ dùng model `brief` khi còn hơn `BRIEF_RESERVE` = 6 lượt (bản tin, một lần bấm "Viết lại", hai nhận định tuần, ghi chú chủ đề đầu ngày và một lần thử lại; 5 trước 2026-11-11), còn lại dùng model `fast`.
+- Mỗi request gửi qua `generateJson({ …, db })` cộng một vào `kv` khoá `ai:calls:<ngày>:<model>` của đúng model nhận request, kể cả lần thử lại và lần chuyển model. Gặp 500/502/503/504/529 (`isOverloaded`) thì chuyển sang model kế trong chuỗi (§0.2); chỉ khi đó đã là model cuối mới chờ 30 giây và thử lại đúng một lần, nếu còn lượt. Lỗi không thuộc loại chuyển model để bộ lập lịch xử lý. Request lỗi trong vòng 10 giây mà không có mã HTTP (`wasUnsent`: mất mạng, DNS, bị từ chối kết nối) chưa tới provider nên được trả lại lượt (`refundCall`). Trước 2026-11-30 một lần gọi chỉ đếm 1 dù SDK gửi tới 4 request: tuần model `brief` quá tải, Google báo hết 20 lượt/ngày khi bộ đếm mới ghi 11 (28/11) và 17 (29/11); ngày 27/11 bộ đếm chạm 20 trong khi 24 lần chạy của các nguồn AI lỗi `fetch failed` (máy mất mạng hoặc ngủ; có lần lỗi chỉ sau 200–300 ms). Từ 23/11 đến 29/11 không có bản tin nào được viết. Ngày tính theo giờ Thái Bình Dương (`quotaDay`), vì Google reset hạn mức lúc nửa đêm giờ đó. Bộ đếm cũ quá 7 ngày bị xoá.
+- Gặp 429 có "per day" (`isDailyQuotaError`) thì ghi `ai:exhausted:<model>` = ngày đó: model bị khoá đến khi sang ngày mới, các nguồn không gọi thử vô ích nữa. Model trả 404 (đã bị gỡ) cũng bị khoá như vậy và lượt đó được trả lại.
+- Mỗi model có bộ đếm và hạn mức riêng (`dailyLimit` áp cho từng model của tier). `callsLeft(db, config, tier)` = tổng số lượt còn lại của các model thuộc tier; model bị khoá tính là 0. `usableModels(db, config, { tier, reserve?, orFast? })` = các model nhận được lần gọi lúc này, theo thứ tự thử: model của tier còn hơn `reserve` lượt, rồi (khi `orFast`) các model `fast` còn lượt.
+- Chia lượt của các model `brief` (mặc định 3 model × 20 lượt):
+  - Bản tin dùng model đầu tiên còn lượt, hết cả chuỗi `brief` thì sang model `fast` (`orFast`); `isDue` chỉ bỏ qua khi không còn model nào.
+  - Nhận định vĩ mô tuần cần tổng còn ≥ 2 lượt, nhận định công nghệ tuần ≥ 3; cả hai chỉ dùng model `brief`.
+  - Ghi chú chủ đề đầu ngày dùng model `brief` còn ≥ 2 lượt (§3d).
+  - `insights` và các lần viết lại ghi chú chủ đề trong ngày chỉ dùng một model `brief` khi model đó còn hơn `BRIEF_RESERVE` = 6 lượt (bản tin, một lần bấm "Viết lại", hai nhận định tuần, ghi chú chủ đề đầu ngày và một lần thử lại; 5 trước 2026-11-11), tức tối đa 14 lượt mỗi model, rồi sang model `brief` kế tiếp, cuối cùng là model `fast`. Phần dự trữ tính theo từng model để bản tin 06:00 luôn còn lượt ở model tốt nhất; nếu tính trên tổng, các việc phụ sẽ dùng hết model đầu chuỗi trước.
 - Bộ đếm chỉ thấy các lần gọi của worker này. Key dùng chung ở nơi khác (AI Studio, máy khác) vẫn tiêu hạn mức thật; khi đó 429 sẽ khoá model như trên.
 
 **Biện pháp giữ chi phí:** gửi theo lô, mỗi tiêu đề chỉ dịch một lần, giới hạn số bản ghi mỗi lần chạy, brief 1 lần/ngày, ghi chú chủ đề 1 lần/ngày cộng tối đa vài lần khi trạng thái đổi, nhận định vĩ mô và công nghệ mỗi loại 1 lần/tuần, `insights` chỉ gọi model khi có ghi chú mới cần viết (thường vài lần mỗi ngày) và nhường model `brief` khi sắp hết lượt (§4.1). Mỗi lần gọi đều ghi số token vào log qua `ctx.log`.
@@ -319,3 +329,9 @@ Ngày 2026-11-09, `gemini-flash-latest` trỏ tới `gemini-3.8-flash` với h�
   - Một lần gặp 503 "high demand", nên đã bật retry trong SDK (từ 2026-11-30 chuyển sang thử lại một lần trong `generateJson`, xem §4.1).
 - **Luồng end-to-end đã kiểm chứng:** nút "Viết lại" → `POST /api/brief` → cờ `kv['brief:force']` → worker → brief mới hiện trên panel, chân panel ghi đúng model.
 - **Claude:** adapter qua kiểm tra kiểu nhưng chưa gọi thật.
+
+### 6.1 Chuỗi model (2026-12-01)
+
+- Lúc 09:35, `gemini-flash-latest` đã bị khoá vì hết 20 lượt của ngày. `npm run fetch -- brief themes` bỏ qua nó và gọi thẳng `gemini-3.6-flash`: bản tin ngày 1/12 từ 90 tiêu đề (5.227 token vào, 4.422 ra) trong 20 giây, 4/4 ghi chú chủ đề trong 18 giây. Đây là bản tin đầu tiên worker tự viết từ 22/11.
+- Cùng việc đó `gemini-3.8-flash` cần 47–248 giây (5 lần chạy 17–22/11).
+- Chưa thấy thật: lượt chuyển giữa chừng (503, 429 theo phút, 404) và lượt rơi xuống model `fast`; các nhánh này mới có trong test (`test/ai-budget.test.ts`). Hạn mức ngày của `gemini-3.6-flash` và `gemini-3-flash-preview` chưa đo, bộ đếm tạm coi là 20 như 3.8; lỗi 429 thật sẽ khoá model nếu con số thấp hơn.

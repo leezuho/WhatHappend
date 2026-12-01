@@ -90,7 +90,7 @@ Mở `http://localhost:3000`. Web chỉ nghe trên `127.0.0.1` (script `dev`/`st
 |---|---|---|
 | `AI_PROVIDER` | Chọn provider: `gemini` hoặc `anthropic` | Đoán từ key (`sk-ant-…` là Claude, còn lại là Gemini). Giá trị khác hai giá trị trên thì AI bị tắt kèm lý do |
 | `AI_API_KEY` | Key cho nguồn `translate`, `brief`. Cũng nhận `GEMINI_API_KEY` / `GOOGLE_API_KEY` / `ANTHROPIC_API_KEY` | Không có dịch và Brief |
-| `AI_MODEL_BRIEF`, `AI_MODEL_FAST` | Đổi model cho Brief / dịch | Gemini: `gemini-flash-latest` / `gemini-flash-lite-latest`. Claude: `claude-sonnet-5-5` / `claude-haiku-5-5` |
+| `AI_MODEL_BRIEF`, `AI_MODEL_FAST` | Đổi model cho Brief / dịch. Nhiều model cách nhau bằng dấu phẩy là một chuỗi dự phòng (LLDD 05 §0.2) | Gemini: `gemini-flash-latest` → `gemini-3.6-flash` → `gemini-3-flash-preview` / `gemini-flash-lite-latest` → `gemini-3.1-flash-lite`. Claude: `claude-sonnet-5-5` / `claude-haiku-5-5` |
 | `DB_PATH` | Vị trí file SQLite | Mặc định `./data/whathappend.db` |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Nguồn `telegram`: gửi cảnh báo qua bot (LLDD 03 §9). Cách lấy hai giá trị ở `.env.example` | Không gửi cảnh báo; worker in `skip telegram` |
 
@@ -152,8 +152,8 @@ Muốn buộc một nguồn chạy lại ngay khi worker đang chạy: `DELETE F
 | ESLint báo hàng nghìn cảnh báo trong `public/vendor` | Quét nhầm file worker đã chép | `public/vendor/**` phải nằm trong `globalIgnores` của `eslint.config.mjs` |
 | Nút "Viết lại" Brief không có tác dụng | Worker không chạy, AI chưa cấu hình, lần chạy trước lỗi chưa quá 30 phút, hoặc brief gần nhất chưa cũ 10 phút | Route chỉ ghi cờ `kv['brief:force']`. Worker phải chạy và in `AI: <provider>`. Xem `source_status` của `brief` |
 | Brief lỗi `429 … limit: 0` (Gemini) | Model không có hạn mức ở gói miễn phí (ví dụ Pro) | Dùng model Flash (`AI_MODEL_BRIEF=gemini-flash-latest`, mặc định) hoặc nâng lên gói trả phí |
-| Brief hoặc dịch lỗi `429` sau khi đã chạy nhiều lần | Hết hạn mức theo phút hoặc ngày | Chờ; worker tự thử lại sau `max(1 phút, interval/4)` (brief: sau 30 phút). Hết hạn mức ngày thì model bị khoá tới nửa đêm giờ Thái Bình Dương (15:00 giờ Việt Nam mùa đông) |
-| Lỗi `503 … high demand` | Provider quá tải tạm thời | SDK Gemini tự thử lại 4 lần (5 → 60 giây); nếu vẫn lỗi, bộ lập lịch sẽ thử lại sau |
+| Brief hoặc dịch lỗi `429` sau khi đã chạy nhiều lần | Hết hạn mức theo phút hoặc ngày ở mọi model của chuỗi | Bình thường lần gọi tự chuyển sang model kế (log có dòng `… daily quota spent; trying …`). Lỗi này chỉ hiện khi cả chuỗi đều hết: chờ, worker tự thử lại sau `max(1 phút, interval/4)` (brief: sau 30 phút). Model hết hạn mức ngày bị khoá tới nửa đêm giờ Thái Bình Dương (15:00 giờ Việt Nam mùa đông) |
+| Lỗi `503 … high demand` | Provider quá tải tạm thời ở mọi model của chuỗi | Lần gọi đã thử từng model trong chuỗi, model cuối được thử lại một lần sau 30 giây (LLDD 05 §0.2); nếu vẫn lỗi, bộ lập lịch sẽ thử lại sau |
 | Nguồn `telegram` lỗi `Telegram HTTP 401: Unauthorized` / `400: Bad Request: chat not found` | Token sai, hoặc `TELEGRAM_CHAT_ID` sai hay chưa nhắn bot lần nào | Kiểm tra lại theo `.env.example`, khởi động lại worker, chạy `npm run fetch -- telegram` |
 | Worker in `AI: off` hoặc `skip translate: AI_PROVIDER must be …` | Sai `AI_PROVIDER` hoặc thiếu key | Sửa `.env.local` theo lý do trong log, rồi khởi động lại worker và web |
 | Build báo "blocking route" / "uncached data" | Truy cập dữ liệu ngoài `<Suspense>` | Đặt nội dung vào `Panel` (đã có `Suspense`) hoặc bọc `<Suspense>` |

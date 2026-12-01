@@ -20,8 +20,7 @@ function client(apiKey: string): Anthropic {
 /** Models that accept the server-side refusal fallback `fallbacks: "default"`. */
 const DEFAULT_FALLBACK_MODELS = new Set(["claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-5", "claude-fable-5-1"]);
 
-export const anthropicJson: JsonAdapter = async (config: AiConfig, req) => {
-  const model = config.models[req.tier];
+export const anthropicJson: JsonAdapter = async (config: AiConfig, req, model) => {
   const effort = req.tier === "brief" ? "medium" : "low";
   const max_tokens = req.maxTokens ?? 16000;
 

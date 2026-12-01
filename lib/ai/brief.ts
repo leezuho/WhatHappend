@@ -10,7 +10,7 @@ import { biggestMoves, type MoveRow } from "@/lib/data/markets";
 import { regimeFromDb } from "@/lib/data/regime";
 import type { RegimeResult } from "@/lib/signals/risk-regime";
 import type { Source } from "@/lib/sources/types";
-import { callsLeft } from "./budget";
+import { usableModels, type Want } from "./budget";
 import { aiStatus } from "./config";
 import { generateJson } from "./provider";
 import { FORCE_KEY, type StoredBrief } from "./brief-shared";
@@ -27,6 +27,8 @@ const TZ = "Asia/Ho_Chi_Minh";
 const BRIEF_HOUR = 6;
 const MIN_HEADLINES = 15;
 const MAX_HEADLINES = 90;
+/** The brief models in turn, then the fast ones: a brief by a lesser model beats a day without one (the panel's footer names the model). */
+const CALL: Want = { tier: "brief", orFast: true };
 /** A "Regenerate" request waits until the previous brief is this old, however often it is pressed. */
 const MIN_FORCE_GAP = 10 * 60_000;
 
@@ -153,7 +155,7 @@ export const brief: Source = {
     if (status && !status.ok && now - status.last_run < 30 * 60_000) return false;
     // A spent daily quota only comes back at midnight Pacific: asking again before then wastes nothing but logs.
     const ai = aiStatus();
-    if (ai.ok && callsLeft(db, ai.config, "brief", now) <= 0) return false;
+    if (ai.ok && !usableModels(db, ai.config, CALL, now).length) return false;
     const latest = db.prepare("SELECT MAX(created_at) AS t FROM briefs").get() as { t: number | null };
     const last = latest.t ?? 0;
     const forced = forcedAt(db) > last && now - last >= MIN_FORCE_GAP;
@@ -166,7 +168,7 @@ export const brief: Source = {
     const now = Date.now();
     const { input, headlines } = briefInput(db, now);
 
-    const res = await generateJson({ tier: "brief", system: SYSTEM, user: JSON.stringify(input), schema: BriefOut, db });
+    const res = await generateJson({ ...CALL, system: SYSTEM, user: JSON.stringify(input), schema: BriefOut, db, log });
     if (!res.data) throw new Error(`brief not produced by ${res.model} (stop_reason=${res.stopReason})`);
     const out = res.data;
 

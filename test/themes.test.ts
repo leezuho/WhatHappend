@@ -4,8 +4,8 @@ import { openDb } from "@/lib/db";
 import type { SeriesDef } from "@/config/series";
 import { THEMES, type ThemeDef, type ThemeGauge } from "@/config/themes";
 import { gaugeText, matchesNews, readGauge, statusOf, themeForPrompt, themeHeat, themeStates, type GaugeReading } from "@/lib/data/themes";
-import { basisOf, isWhole, pickTier, themesDue } from "@/lib/ai/themes";
-import { recordCall } from "@/lib/ai/budget";
+import { basisOf, isWhole, themeCall, themesDue } from "@/lib/ai/themes";
+import { recordCall, usableModels } from "@/lib/ai/budget";
 import type { AiConfig } from "@/lib/ai/config";
 import { vnDate } from "@/lib/ai/brief";
 import type { StoredThemeNotes } from "@/lib/ai/themes-shared";
@@ -185,16 +185,24 @@ test("themesDue: daily after 06:00 Vietnam time, rewrites on a status change at 
   assert.equal(themesDue(note(morning), morning + 5 * H, morning + 6.2 * H), true, "six hours on, last check over half an hour ago");
 });
 
-test("pickTier: the daily note may use the brief model down to one call, a rewrite only above the reserve", () => {
+test("themeCall: the daily note may use a brief model down to one call, a rewrite only above the reserve", () => {
   const db = openDb(":memory:");
-  const now = Date.UTC(2026, 10, 11, 1);
-  const cfg: AiConfig = { provider: "gemini", apiKey: "x", models: { brief: "b", fast: "f" } };
-  assert.equal(pickTier(db, cfg, now, false), "brief", "20 calls left");
-  for (let i = 0; i < 14; i++) recordCall(db, "b", now);
-  assert.equal(pickTier(db, cfg, now, false), "fast", "6 left = the reserve");
-  assert.equal(pickTier(db, cfg, now, true), "brief", "the daily note still gets it");
-  for (let i = 0; i < 5; i++) recordCall(db, "b", now);
-  assert.equal(pickTier(db, cfg, now, true), "fast", "the last call is the daily brief's");
+  const before = process.env.AI_DAILY_LIMIT_BRIEF;
+  delete process.env.AI_DAILY_LIMIT_BRIEF;
+  try {
+    const now = Date.UTC(2026, 10, 11, 1);
+    const cfg: AiConfig = { provider: "gemini", apiKey: "x", models: { brief: ["b"], fast: ["f"] } };
+    const first = (daily: boolean) => usableModels(db, cfg, themeCall(daily), now)[0];
+    assert.equal(first(false), "b", "20 calls left");
+    for (let i = 0; i < 14; i++) recordCall(db, "b", now);
+    assert.equal(first(false), "f", "6 left = the reserve");
+    assert.equal(first(true), "b", "the daily note still gets it");
+    for (let i = 0; i < 5; i++) recordCall(db, "b", now);
+    assert.equal(first(true), "f", "the last call is the daily brief's");
+  } finally {
+    if (before !== undefined) process.env.AI_DAILY_LIMIT_BRIEF = before;
+    db.close();
+  }
 });
 
 test("basisOf: one status per theme, in order", () => {

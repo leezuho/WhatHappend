@@ -293,7 +293,7 @@ export const nso: Source = {
         const post = await fetchJson(`${API}/${ref.id}?_fields=id,content`, Post, { timeoutMs: 30_000 });
         const text = normText(htmlText(post.content.rendered)).slice(0, MAX_CHARS);
         if (text.length < 2000) throw new ReportError(`report ${ref.id} has only ${text.length} characters`);
-        const res = await generateJson({ tier: "fast", system: NSO_SYSTEM, user: nsoUserPrompt(ref, text), schema: Out, maxTokens: 8192, db });
+        const res = await generateJson({ tier: "fast", system: NSO_SYSTEM, user: nsoUserPrompt(ref, text), schema: Out, maxTokens: 8192, db, log });
         if (!res.data) throw new ReportError(`no figures from ${res.model} (stop_reason=${res.stopReason})`);
         const { values, dropped, missing, derived } = checkReport(res.data.values, text, ref);
         const kept = Object.keys(values);

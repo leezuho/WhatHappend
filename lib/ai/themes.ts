@@ -3,8 +3,8 @@ import { z } from "zod";
 import { SOURCE_META } from "@/config/sources";
 import { themeForPrompt, themeStates, type ThemeState } from "@/lib/data/themes";
 import { HOUR, MINUTE, type Source } from "@/lib/sources/types";
-import { BRIEF_RESERVE, callsLeft } from "./budget";
-import { aiStatus, type AiConfig } from "./config";
+import { BRIEF_RESERVE, usableModels, type Want } from "./budget";
+import { aiStatus } from "./config";
 import { generateJson } from "./provider";
 import { vnDate, vnHour } from "./brief";
 import { parseThemeNotes, THEME_NOTES_KEY, type StoredThemeNotes } from "./themes-shared";
@@ -55,13 +55,11 @@ export function basisOf(states: Pick<ThemeState, "def" | "status">[]): string {
 }
 
 /**
- * The daily note may take the brief model down to its last call (kept for the daily brief); a rewrite during the
- * day only uses it while the reserve for the brief, the weekly notes and a retry is untouched, then the fast model.
+ * The daily note may take a brief model down to its last call (kept for the daily brief); a rewrite during the
+ * day only uses one while its reserve for the brief, the weekly notes and a retry is untouched. The fast models after.
  */
-export function pickTier(db: DatabaseSync, config: AiConfig, now: number, daily: boolean): "brief" | "fast" | null {
-  const brief = callsLeft(db, config, "brief", now);
-  if (brief > BRIEF_RESERVE || (daily && brief >= 2)) return "brief";
-  return callsLeft(db, config, "fast", now) >= 1 ? "fast" : null;
+export function themeCall(daily: boolean): Want {
+  return { tier: "brief", reserve: daily ? 1 : BRIEF_RESERVE, orFast: true };
 }
 
 const isDaily = (note: StoredThemeNotes | null, now: number) => !note || note.date !== vnDate(now);
@@ -81,7 +79,7 @@ export const themes: Source = {
     if (!ai.ok) return false;
     const note = readThemeNotes(db);
     if (!themesDue(note, status?.last_run ?? null, now)) return false;
-    return pickTier(db, ai.config, now, isDaily(note, now)) !== null;
+    return usableModels(db, ai.config, themeCall(isDaily(note, now)), now).length > 0;
   },
   async run({ db, log }) {
     const now = Date.now();
@@ -94,13 +92,8 @@ export const themes: Source = {
       log(`statuses unchanged since the notes of ${new Date(note.createdAt).toISOString()}; kept them`);
       return 0;
     }
-    const ai = aiStatus();
-    if (!ai.ok) throw new Error(`AI not configured: ${ai.reason}`);
-    const tier = pickTier(db, ai.config, now, isDaily(note, now));
-    if (!tier) throw new Error("no AI calls left today");
-
     const user = JSON.stringify({ date: vnDate(now), themes: states.map((s) => themeForPrompt(s)) });
-    const res = await generateJson({ tier, system: SYSTEM, user, schema: Out, maxTokens: 8192, db });
+    const res = await generateJson({ ...themeCall(isDaily(note, now)), system: SYSTEM, user, schema: Out, maxTokens: 8192, db, log });
     if (!res.data) throw new Error(`theme notes not produced by ${res.model} (stop_reason=${res.stopReason})`);
 
     const ids = new Set(states.map((s) => s.def.id as string));

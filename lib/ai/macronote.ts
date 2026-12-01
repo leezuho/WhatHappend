@@ -221,7 +221,7 @@ export const macronote: Source = {
       return 0;
     }
     const user = JSON.stringify(input);
-    const res = await generateJson({ tier: "brief", system: SYSTEM, user, schema: Out, maxTokens: 8192, db });
+    const res = await generateJson({ tier: "brief", system: SYSTEM, user, schema: Out, maxTokens: 8192, db, log });
     if (!res.data) throw new Error(`macro note not produced by ${res.model} (stop_reason=${res.stopReason})`);
     saveMacroNote(db, { week, checkedWeek: week, createdAt: now, model: res.model, hash, snapshot, en: res.data.en, vi: res.data.vi }, now);
     log(`note for ${week} by ${res.model} (${user.length} chars in; ${res.usage?.input ?? "?"} in / ${res.usage?.output ?? "?"} out tokens)`);

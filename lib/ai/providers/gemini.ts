@@ -6,16 +6,19 @@ import type { JsonAdapter } from "../provider";
 // Google Gemini API (AI Studio keys). Structured output via responseJsonSchema,
 // generated from the same zod schema we validate against.
 
-const REQUEST_TIMEOUT_MS = 8 * 60_000;
+// Five minutes is also where Node's fetch gives up on a response that has not started, whatever is set here
+// (UND_ERR_HEADERS_TIMEOUT after 301 s, measured 2026-12-01), so the eight minutes set on 30 November never applied.
+const REQUEST_TIMEOUT_MS = 5 * 60_000;
 
 const clients = new Map<string, GoogleGenAI>();
 
 function client(apiKey: string): GoogleGenAI {
   let c = clients.get(apiKey);
   if (!c) {
-    // No retries inside the client: generateJson retries an overload once and counts every request against the
-    // daily budget, which the client's own retries escaped. The longest good run so far took five minutes
-    // (the weekly notes); without a timeout a request caught by the laptop's sleep held its source for hours.
+    // No retries inside the client: generateJson moves an overloaded or silent request on to the next model and
+    // counts every request against the daily budget, which the client's own retries escaped. The longest good run
+    // so far took five minutes (the weekly notes); without a timeout a request caught by the laptop's sleep held
+    // its source for hours.
     c = new GoogleGenAI({ apiKey, httpOptions: { timeout: REQUEST_TIMEOUT_MS, retryOptions: { attempts: 1 } } });
     clients.set(apiKey, c);
   }
@@ -29,8 +32,7 @@ function jsonSchema(schema: z.ZodType): unknown {
   return out;
 }
 
-export const geminiJson: JsonAdapter = async (config: AiConfig, req) => {
-  const model = config.models[req.tier];
+export const geminiJson: JsonAdapter = async (config: AiConfig, req, model) => {
   const request = {
     model,
     contents: req.user,

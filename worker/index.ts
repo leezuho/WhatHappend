@@ -135,5 +135,5 @@ process.on("SIGINT", () => shutdown(0));
 process.on("SIGTERM", () => shutdown(0));
 
 const ai = aiStatus();
-console.log(`${stamp()} worker started with ${sources.length} sources, watching ${codeFiles.length} code files; AI: ${ai.ok ? `${ai.config.provider} (brief ${ai.config.models.brief}, fast ${ai.config.models.fast})` : "off"}`);
+console.log(`${stamp()} worker started with ${sources.length} sources, watching ${codeFiles.length} code files; AI: ${ai.ok ? `${ai.config.provider} (brief ${ai.config.models.brief.join(" → ")}, fast ${ai.config.models.fast.join(" → ")})` : "off"}`);
 safeTick();

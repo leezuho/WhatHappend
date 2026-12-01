@@ -46,13 +46,13 @@ Dừng `npm run worker` và `npm run dev` trước khi chạy: mỗi DB chỉ m�
 |---|---|
 | `AI_PROVIDER` | `gemini` hoặc `anthropic`. Bỏ trống thì tự đoán từ key: `sk-ant-…` là Claude, còn lại là Gemini |
 | `AI_API_KEY` | Key của provider. Cũng nhận `GEMINI_API_KEY` / `GOOGLE_API_KEY` / `ANTHROPIC_API_KEY` |
-| `AI_MODEL_BRIEF` | Model viết bản tin và diễn giải chỉ số. Mặc định `gemini-flash-latest` / `claude-sonnet-5-5` |
-| `AI_MODEL_FAST` | Model dịch và gắn nhãn tiêu đề. Mặc định `gemini-flash-lite-latest` / `claude-haiku-5-5` |
-| `AI_DAILY_LIMIT_BRIEF`, `AI_DAILY_LIMIT_FAST` | Số lần gọi tối đa mỗi ngày cho từng model. Mặc định 20 cho model brief của Gemini (gói miễn phí); `0` = không giới hạn |
+| `AI_MODEL_BRIEF` | Model viết bản tin và diễn giải chỉ số. Nhiều model cách nhau bằng dấu phẩy thì thử lần lượt: model trước hết lượt hoặc quá tải thì model sau nhận. Mặc định `gemini-flash-latest`, `gemini-3.6-flash`, `gemini-3-flash-preview` / `claude-sonnet-5-5` |
+| `AI_MODEL_FAST` | Như trên cho việc dịch và gắn nhãn tiêu đề. Mặc định `gemini-flash-lite-latest`, `gemini-3.1-flash-lite` / `claude-haiku-5-5` |
+| `AI_DAILY_LIMIT_BRIEF`, `AI_DAILY_LIMIT_FAST` | Số lần gọi tối đa mỗi ngày cho từng model. Mặc định 20 cho mỗi model brief của Gemini (gói miễn phí); `0` = không giới hạn |
 | `COINGECKO_API_KEY` | Không thuộc AI, tùy chọn. Key Demo miễn phí của CoinGecko, nên đặt khi chạy trên cloud (IP dùng chung dễ bị 429) |
 | `SEC_USER_AGENT` | Không thuộc AI. Tên và email liên hệ, ví dụ `WhatHappend ten@email.com`: kho hồ sơ của SEC từ chối client không ghi người liên hệ. Thiếu thì panel "Quỹ lớn mua gì, bán gì" (báo cáo 13F của Renaissance) không chạy |
 
-Với key Gemini miễn phí, dòng Pro không có hạn mức (lỗi 429 `limit: 0`). Muốn dùng `gemini-pro-latest` cho bản tin thì cần gói trả phí. Sau khi sửa `.env.local`, khởi động lại cả worker lẫn web.
+Gói miễn phí của Gemini tính hạn mức riêng cho từng model (khoảng 20 lượt/ngày cho một model Flash), nên mỗi việc có một chuỗi model dự phòng thay vì một model. Với key Gemini miễn phí, dòng Pro không có hạn mức (lỗi 429 `limit: 0`). Muốn dùng `gemini-pro-latest` cho bản tin thì cần gói trả phí. Sau khi sửa `.env.local`, khởi động lại cả worker lẫn web.
 
 ## Cảnh báo Telegram (tuỳ chọn)
 
