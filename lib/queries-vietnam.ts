@@ -4,7 +4,8 @@ import { imfId } from "@/config/macro";
 import { OUTLOOK_AHEAD, OUTLOOK_BACK, VN_OUTLOOK } from "@/config/vietnam";
 import { pick, type Locale } from "@/lib/i18n";
 import { vnMonthly, type VnMonthly } from "@/lib/data/nso";
-import { centralBand, dollarHistory, foreignFlows, goldPremiumHistory, type ForeignFlows, vnHazards, vnRatesHistory, type DollarRow, type GoldPremiumRow, type VnHazard, type VnRatesRow } from "@/lib/data/vietnam";
+import { centralBand, dollarHistory, foreignFlows, goldPremiumHistory, historyRank, type ForeignFlows, vnHazards, vnRatesHistory, type DollarRow, type GoldPremiumRow, type VnHazard, type VnRatesRow } from "@/lib/data/vietnam";
+import { SERIES } from "@/config/series";
 
 // Read side of the Vietnam page (app/[lang]/vietnam) beyond getVietnam() in
 // lib/queries.ts. Same rules: synchronous SQLite reads behind connection().
@@ -42,6 +43,13 @@ export async function getVietnamOutlook(lang: Locale): Promise<{ years: number[]
 export type { VnHazard, VnRatesRow } from "@/lib/data/vietnam";
 
 /** Monthly CPI inflation next to the refinancing rate, for the chart under the economy tiles. */
+/** Where the VN-Index's P/E and P/B sit in their history since 2017 (percent of earlier sessions below today). */
+export async function getVnValuationRanks(): Promise<{ vnPe: ReturnType<typeof historyRank>; vnPb: ReturnType<typeof historyRank> }> {
+  await connection();
+  const db = getDb();
+  return { vnPe: historyRank(db, SERIES.vnPe.id), vnPb: historyRank(db, SERIES.vnPb.id) };
+}
+
 export async function getVnRates(): Promise<VnRatesRow[]> {
   await connection();
   return vnRatesHistory(getDb());

@@ -172,7 +172,7 @@
     },
     "vnMarkets": {
       "title": "Thị trường Việt Nam",
-      "subtitle": "Cổ phiếu, đô la ở thị trường, ngân hàng và crypto, vàng"
+      "subtitle": "Cổ phiếu và định giá, đô la ở thị trường, ngân hàng và crypto, vàng"
     },
     "vnEconomy": {
       "title": "Kinh tế Việt Nam",
@@ -760,6 +760,8 @@
     "valueFmt": "{v} tỷ ₫",
     "news": "VnExpress",
     "goldAsOf": "Giá lúc {t} ({src}): từ đó không đọc được nguồn chính, mà nguồn dự phòng không có sản phẩm này.",
+    "valuationRank": "Cao hơn {pct}% số phiên từ {year}",
+    "valuationRankHint": "Tỷ lệ trong {n} phiên đã lưu (VNDirect, từ tháng 12/2017) có chỉ số thấp hơn hôm nay.",
     "goldUnit": "Triệu đồng/lượng",
     "more": "Trang Việt Nam →",
     "compare": "So với 15 nền kinh tế lớn →",

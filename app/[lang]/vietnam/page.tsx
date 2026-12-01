@@ -40,7 +40,7 @@ export default async function VietnamPage({ params }: PageProps<"/[lang]/vietnam
       />
       <main className="mx-auto grid max-w-[1600px] grid-cols-1 gap-4 p-4 md:grid-cols-2 xl:grid-cols-12">
         {/* Row 1: stocks, the dollar at three prices, gold */}
-        <Panel lang={lang} title={p.vnMarkets.title} subtitle={p.vnMarkets.subtitle} sources={["vnindex", "vnstocks", "yahoo", "vcb", "binance", "sjc"]} className="md:col-span-2 xl:col-span-12">
+        <Panel lang={lang} title={p.vnMarkets.title} subtitle={p.vnMarkets.subtitle} sources={["vnindex", "vnstocks", "vnvalue", "yahoo", "vcb", "binance", "sjc"]} className="md:col-span-2 xl:col-span-12">
           <VnMarkets lang={lang} />
         </Panel>
 

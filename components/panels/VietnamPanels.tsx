@@ -8,7 +8,7 @@ import type { Vn30Stock } from "@/lib/sources/vnstocks";
 import type { FuelPrice } from "@/lib/sources/petrolimex";
 import type { GtrendsItem } from "@/lib/sources/gtrends";
 import type { VnExpressItem } from "@/lib/sources/vnexpress";
-import { getCentralBand, getDollarHistory, getForeignFlows, getGoldPremium, getVietnamOutlook, getVnHazards, getVnMonthly, getVnRates } from "@/lib/queries-vietnam";
+import { getCentralBand, getDollarHistory, getForeignFlows, getGoldPremium, getVietnamOutlook, getVnHazards, getVnMonthly, getVnRates, getVnValuationRanks } from "@/lib/queries-vietnam";
 import { EmptyState } from "@/components/ui/Panel";
 import { BarList } from "@/components/charts/BarList";
 import { ColumnBars } from "@/components/charts/ColumnBars";
@@ -22,20 +22,36 @@ import { DetailTile } from "./MarketPanels";
 // IMF's outlook, gold, bank rates and news. Comparison with other economies
 // lives on the macro page, where Vietnam is the last row.
 
-async function Tiles({ keys, lang, className }: { keys: SeriesKey[]; lang: Locale; className: string }) {
+async function Tiles({ keys, lang, className, footers }: { keys: SeriesKey[]; lang: Locale; className: string; footers?: Partial<Record<SeriesKey, ReactNode>> }) {
   const [watch, notes, tiles] = await Promise.all([getWatchlist(), getInsightNotes(lang), getTiles(keys)]);
   if (tiles.every((t) => !t.data)) return null;
   return (
     <div className={className}>
       {tiles.map((t) => (
-        <DetailTile key={t.key} tile={t} lang={lang} watched={watch.includes(t.key)} note={notes[t.key]} />
+        <DetailTile key={t.key} tile={t} lang={lang} watched={watch.includes(t.key)} note={notes[t.key]} footer={footers?.[t.key]} />
       ))}
     </div>
   );
 }
 
+/** Under a valuation tile: where today's ratio sits in its history, the number a one-year range bar cannot give. */
+function RankLine({ rank, lang }: { rank: Awaited<ReturnType<typeof getVnValuationRanks>>["vnPe"]; lang: Locale }) {
+  if (!rank) return null;
+  const year = new Date(rank.since).getUTCFullYear();
+  return (
+    <p className="text-[10px] leading-snug text-muted" title={getDict(lang).vn.valuationRankHint.replace("{n}", fmtNumber(rank.n, lang, 0))}>
+      {getDict(lang).vn.valuationRank.replace("{pct}", fmtNumber(rank.pct, lang, 0)).replace("{year}", String(year))}
+    </p>
+  );
+}
+
 export async function VnMarkets({ lang }: { lang: Locale }) {
-  const [tiles, v] = await Promise.all([Tiles({ keys: VIETNAM_MARKETS, lang, className: "grid grid-cols-2 gap-2 sm:grid-cols-4" }), getVietnam(lang, 0)]);
+  const ranks = await getVnValuationRanks();
+  const footers = { vnPe: <RankLine rank={ranks.vnPe} lang={lang} />, vnPb: <RankLine rank={ranks.vnPb} lang={lang} /> };
+  const [tiles, v] = await Promise.all([
+    Tiles({ keys: VIETNAM_MARKETS, lang, className: "grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-5", footers }),
+    getVietnam(lang, 0),
+  ]);
   if (!tiles) return <EmptyState lang={lang} />;
   return (
     <div className="flex flex-col gap-2">

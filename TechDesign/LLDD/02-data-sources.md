@@ -50,6 +50,7 @@ Từ 2026-12-01: nguồn thay cả danh sách mà bình thường luôn có mụ
 | `vnindex` | Việt Nam | SSI iBoard | 3 phút | `quotes`, `observations` `vn:VNINDEX`, `items` `vn_breadth` |
 | `vnstocks` | Việt Nam | SSI iBoard, VNDirect | 5 phút | `quotes`, `observations` `vn:VN30`, `vn:HNX`, `vn:UPCOM`, `items` `vn30`, `kv` `vnstocks:shares` |
 | `vnflows` | Việt Nam | VNDirect finfo | 30 phút | `observations` `vnd:FOREIGN_NET/BUY/SELL:VNINDEX` |
+| `vnvalue` | Việt Nam | VNDirect finfo `ratios` | 6 giờ | `observations` `vnd:PE:VNINDEX`, `vnd:PB:VNINDEX` |
 | `sbvrate` | Việt Nam | Techcombank (bản sao tỷ giá trung tâm NHNN) | 6 giờ | `observations` `sbv:CENTRAL`, `kv` `sbvrate:backfilled-to` |
 | `petrolimex` | Việt Nam | API cổng Petrolimex | 1 giờ | `items` `fuel_vn`, `observations` `petrolimex:<ID>:z1` |
 | `ibrate` | Việt Nam | Thời báo Ngân hàng (bản tin "Điểm lại thông tin kinh tế") | 6 giờ | `observations` `sbv:IB_ON`, `sbv:IB_1W`, `sbv:IB_2W`, `sbv:IB_1M`, `kv` `ibrate:done` |
@@ -484,6 +485,12 @@ Lớp địa chính trị dưới bản đồ trang tổng quan (TODO P1, LLDD 0
 - Dưới 200 điểm thì lấy 400 phiên, sau đó 10 phiên mỗi lần.
 - **Lưu:** `vnd:FOREIGN_NET:VNINDEX`, `vnd:FOREIGN_BUY:VNINDEX`, `vnd:FOREIGN_SELL:VNINDEX` (`VN_FOREIGN`), mỗi phiên một điểm.
 - **Dự phòng (chưa tích hợp):** CafeF `https://cafef.vn/du-lieu/Ajax/PageNew/DataHistory/GDKhoiNgoai.ashx?Symbol=VNINDEX&PageIndex=1&PageSize=30` (`GTDGRong`, VND; trang 30 dòng; chỉ có dòng hôm nay sau giờ đóng cửa). Khớp VNDirect tới từng đồng ở 6/8 ngày kiểm tra (2026-11-10).
+
+### 7.1d `vnvalue` — Định giá VN-Index (`lib/sources/vnvalue.ts`, 2026-12-01)
+- **URL:** `https://api-finfo.vndirect.com.vn/v4/ratios?q=code:VNINDEX~ratioCode:<mã>&sort=reportDate:desc&size=<n>`, cùng host với `vnflows`, không cần key, UA thường chạy được. `PRICE_TO_EARNINGS` (P/E trên lợi nhuận 4 quý gần nhất) và `PRICE_TO_BOOK` (P/B), mỗi phiên một dòng `{ code, reportDate, ratioCode, itemName, value }`; lịch sử từ 15/12/2017 (2.234 phiên ngày 30/11/2026, khoảng 250 mỗi năm). Có cả `PRICE_TO_EARNINGS_AVG_CR_1M` (P/E bình quân 1 tháng), chưa dùng. `/v4/ratios/latest` chỉ trả một mã và bắt buộc `order`.
+- Lần đầu (dưới 1.000 điểm) lấy 5.000 dòng, sau đó 30 dòng (VNDirect có thể sửa số sau khi doanh nghiệp nộp báo cáo muộn).
+- **Kiểm tra:** P/E ngoài 3–60 hoặc P/B ngoài 0,3–10 thì lỗi (trường đổi nghĩa, sai đơn vị); ngày mới nhất cũ hơn 10 ngày thì vẫn ghi nhưng FAIL.
+- **Lưu:** `vnd:PE:VNINDEX`, `vnd:PB:VNINDEX` (`VN_VALUATION`), `SERIES.vnPe`, `SERIES.vnPb`. Từ 2018: P/E 9,5–21,6, P/B 1,41–3,31. Ngày 30/11/2026: P/E 10,39 (cao hơn 1% số phiên), P/B 1,77 (27%).
 
 ### 7.2 `sjc` — Giá vàng (`lib/sources/sjc.ts`)
 - **Lưu ý:** `sjc.com.vn` (cả `PriceService.ashx` và `/xml/tygiavang.xml`) trả **403 Cloudflare challenge**, nên không gọi trực tiếp được.

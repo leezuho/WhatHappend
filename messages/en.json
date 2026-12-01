@@ -172,7 +172,7 @@
     },
     "vnMarkets": {
       "title": "Vietnam markets",
-      "subtitle": "Stocks, the dollar at the market, the bank and on crypto, gold"
+      "subtitle": "Stocks and what they cost, the dollar at the market, the bank and on crypto, gold"
     },
     "vnEconomy": {
       "title": "Vietnam's economy",
@@ -760,6 +760,8 @@
     "valueFmt": "₫{v} bn",
     "news": "VnExpress",
     "goldAsOf": "Price as of {t} ({src}): the main source could not be read since, and the fallback does not carry this product.",
+    "valuationRank": "Higher than {pct}% of sessions since {year}",
+    "valuationRankHint": "Share of the {n} trading days stored (VNDirect, from December 2017) with a lower ratio than today.",
     "goldUnit": "Million VND per tael",
     "more": "Vietnam page →",
     "compare": "Compare with 15 major economies →",

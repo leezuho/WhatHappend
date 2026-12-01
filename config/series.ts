@@ -247,6 +247,32 @@ export const SERIES = {
     price: true,
     explain: { en: "Unlisted public companies traded on HNX's UPCoM board, often state firms before a listing.", vi: "Công ty đại chúng chưa niêm yết giao dịch trên sàn UPCoM của HNX, nhiều doanh nghiệp nhà nước trước khi lên sàn." },
   }),
+  vnPe: s({
+    id: "vnd:PE:VNINDEX",
+    name: { en: "VN-Index P/E", vi: "P/E VN-Index" },
+    short: "VN P/E",
+    unit: "",
+    digits: 2,
+    polarity: "neutral",
+    delta: "abs",
+    explain: {
+      en: "Price over the last four quarters' earnings for the whole VN-Index (VNDirect). From 2018 it ranged from about 9.5 to 21.6: low means cheap against profits, or profits expected to fall.",
+      vi: "Giá chia cho lợi nhuận bốn quý gần nhất của cả VN-Index (VNDirect). Từ 2018 dao động khoảng 9,5 đến 21,6: thấp là rẻ so với lợi nhuận, hoặc thị trường chờ lợi nhuận giảm.",
+    },
+  }),
+  vnPb: s({
+    id: "vnd:PB:VNINDEX",
+    name: { en: "VN-Index P/B", vi: "P/B VN-Index" },
+    short: "VN P/B",
+    unit: "",
+    digits: 2,
+    polarity: "neutral",
+    delta: "abs",
+    explain: {
+      en: "Price over book value for the whole VN-Index (VNDirect). From 2018 it ranged from about 1.4 to 3.3; banks, most of the index, trade on book value.",
+      vi: "Giá chia cho giá trị sổ sách của cả VN-Index (VNDirect). Từ 2018 dao động khoảng 1,4 đến 3,3; ngân hàng, phần lớn chỉ số, được định giá theo giá trị sổ sách.",
+    },
+  }),
   usdvnd: s({
     id: "yahoo:USDVND=X",
     name: { en: "USD/VND", vi: "USD/VND" },
@@ -941,7 +967,7 @@ export function isSeriesKey(key: unknown): key is SeriesKey {
 }
 
 /** Market tiles of the Vietnam page: stocks, the dollar at three prices (market, bank, crypto), gold. */
-export const VIETNAM_MARKETS: SeriesKey[] = ["vnindex", "vn30", "hnx", "upcom", "usdvnd", "vcbUsd", "usdtvnd", "sjcGold"];
+export const VIETNAM_MARKETS: SeriesKey[] = ["vnindex", "vn30", "hnx", "upcom", "vnPe", "vnPb", "usdvnd", "vcbUsd", "usdtvnd", "sjcGold"];
 
 /** Economy tiles of the Vietnam page: growth, prices, policy rate. */
 export const VIETNAM_ECONOMY: SeriesKey[] = ["vnGdp", "vnCpi", "vnRefi", "vnIbOn"];

@@ -65,6 +65,7 @@ import { vcb } from "./vcb";
 import { vnindex } from "./vnindex";
 import { vnstocks } from "./vnstocks";
 import { vnflows } from "./vnflows";
+import { vnvalue } from "./vnvalue";
 import { sbvrate } from "./sbvrate";
 import { petrolimex } from "./petrolimex";
 import { ibrate } from "./ibrate";
@@ -127,6 +128,7 @@ export const sources: Source[] = [
   vnindex,
   vnstocks,
   vnflows,
+  vnvalue,
   sbvrate,
   petrolimex,
   ibrate,

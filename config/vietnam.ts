@@ -99,6 +99,9 @@ export const VN_INDICES: VnIndexDef[] = [
 /** Foreign investors' daily trading on HOSE (lib/sources/vnflows.ts, VNDirect), VND. */
 export const VN_FOREIGN = { net: "vnd:FOREIGN_NET:VNINDEX", buy: "vnd:FOREIGN_BUY:VNINDEX", sell: "vnd:FOREIGN_SELL:VNINDEX" } as const;
 
+/** VN-Index price/earnings and price/book per trading day (lib/sources/vnvalue.ts, VNDirect, from December 2017). */
+export const VN_VALUATION = { pe: "vnd:PE:VNINDEX", pb: "vnd:PB:VNINDEX" } as const;
+
 /** The State Bank's daily central USD/VND rate (lib/sources/sbvrate.ts); banks trade within ±VN_BAND of it. */
 export const VN_CENTRAL_RATE = "sbv:CENTRAL";
 /**

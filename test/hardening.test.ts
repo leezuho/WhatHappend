@@ -198,3 +198,25 @@ test("statusChecks: an incident keeps its key when its regions change", () => {
   replaceItems(db, "status", [{ id: "aws", title: "aws", data: page("Bahrain, UAE") }]);
   assert.equal(statusChecks(db, now, "en")[0].checks[0].key, before);
 });
+
+// ---------------------------------------------------------------- VN-Index valuation
+
+test("ratioPoints: VNDirect's rows for one ratio, oldest first; a value out of range fails", async () => {
+  const { ratioPoints } = await import("@/lib/sources/vnvalue");
+  const row = (reportDate: string, ratioCode: string, value: number, code = "VNINDEX") => ({ code, reportDate, ratioCode, value });
+  const rows = [row("2026-11-30", "PRICE_TO_EARNINGS", 10.39), row("2026-11-27", "PRICE_TO_EARNINGS", 10.39), row("2026-11-30", "PRICE_TO_BOOK", 1.77), row("2026-11-30", "PRICE_TO_EARNINGS", 99, "HNX")];
+  assert.deepEqual(ratioPoints(rows, "PRICE_TO_EARNINGS", 3, 60).map((p) => new Date(p.ts).toISOString().slice(0, 10)), ["2026-11-27", "2026-11-30"]);
+  assert.throws(() => ratioPoints([row("2026-11-30", "PRICE_TO_BOOK", 177)], "PRICE_TO_BOOK", 0.3, 10), /outside/);
+});
+
+test("historyRank: share of earlier days below the latest reading; needs a year of days", async () => {
+  const { historyRank } = await import("@/lib/data/vietnam");
+  const db = openDb(":memory:");
+  upsertSeries(db, "vnd:PE:VNINDEX", "test", Array.from({ length: 100 }, (_, i) => ({ ts: i * DAY, value: i })));
+  assert.equal(historyRank(db, "vnd:PE:VNINDEX"), null);
+  upsertSeries(db, "vnd:PE:VNINDEX", "test", Array.from({ length: 300 }, (_, i) => ({ ts: i * DAY, value: i % 100 })));
+  const r = historyRank(db, "vnd:PE:VNINDEX")!;
+  // Last value 99 (day 299); of the 299 earlier days, 297 are below it: all but the two earlier 99s.
+  assert.ok(Math.abs(r.pct - (297 / 299) * 100) < 1e-9, String(r.pct));
+  assert.equal(r.n, 300);
+});

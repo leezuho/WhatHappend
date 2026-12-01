@@ -63,6 +63,8 @@ export const SOURCE_META = {
   vnindex: { intervalMs: 3 * MIN },
   vnstocks: { intervalMs: 5 * MIN },
   vnflows: { intervalMs: 30 * MIN },
+  // VNDirect computes the day's ratios after the close.
+  vnvalue: { intervalMs: 6 * HOUR },
   sbvrate: { intervalMs: 6 * HOUR },
   petrolimex: { intervalMs: HOUR },
   ibrate: { intervalMs: 6 * HOUR },

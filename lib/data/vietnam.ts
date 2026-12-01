@@ -31,6 +31,15 @@ function onDay(points: { ts: number; value: number }[], day: number, maxDays = 5
   return v;
 }
 
+/** Where the latest reading of a series sits in its whole stored history: share of earlier days below it (0–100). */
+export function historyRank(db: DatabaseSync, seriesId: string): { pct: number; since: number; n: number } | null {
+  const points = getPoints(db, seriesId);
+  const last = points.at(-1);
+  if (!last || points.length < 250) return null;
+  const earlier = points.slice(0, -1);
+  return { pct: (earlier.filter((p) => p.value < last.value).length / earlier.length) * 100, since: points[0].ts, n: points.length };
+}
+
 export type GoldPremiumRow = {
   ts: number;
   /** SJC bar, sell, million VND per lượng (last price of the day). */

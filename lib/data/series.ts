@@ -11,7 +11,7 @@ export interface TileData {
   spark: Point[];
   /** Low and high of the last year, current value included; absent when history is shorter than ~10 months. */
   range?: { lo: number; hi: number };
-  /** The value rests on an estimated input: a y/y change against a month the source never published (see yoyOf). */
+  /** The value rests on an estimated base: a y/y change against a month the source never published (see yoyOf). */
   est?: boolean;
 }
 
@@ -156,7 +156,8 @@ function getDerivedTile(db: DatabaseSync, def: SeriesDef, now: number): TileData
     ts: cur.ts,
     spark: pts.slice(def.freq ? -SPARK_OBS[def.freq] : def.intraday ? -30 : -SPARK_OBS.m).map((p) => ({ ts: p.ts, value: p.value })),
     range: longEnough && hi > lo ? { lo, hi } : undefined,
-    ...(cur.est || prev?.est ? { est: true } : {}),
+    // The value itself, not its change: November 2026 is exact even though October, its comparison, is estimated.
+    ...(cur.est ? { est: true } : {}),
   };
 }
 
